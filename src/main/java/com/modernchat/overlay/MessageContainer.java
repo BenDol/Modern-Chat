@@ -66,7 +66,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Function;
-import java.util.function.IntFunction;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -77,8 +76,7 @@ public class MessageContainer extends Overlay
     private static final int DEFAULT_MAX_LINES = 20;
     private static final int MIN_THUMB_H = 24;
     private static final int SCROLL_TO_BOTTOM_SENTINEL = Integer.MAX_VALUE;
-    /** Max recent lines walked per container when re-checking MessageNodes for edits */
-    public static final int MAX_REFRESH_LINES = 50;
+    /** How long after capture a line keeps being re-checked for edits by other plugins */
     public static final long EDIT_REFRESH_WINDOW_MS = 15_000L;
     /** RuneLite's default game-message highlight (ChatColorConfig #EF1020), used when unconfigured */
     private static final Color RUNELITE_HIGHLIGHT_COLOR = new Color(0xEF, 0x10, 0x20);
@@ -125,10 +123,12 @@ public class MessageContainer extends Overlay
     protected Font lineFont = null;
     protected FontStyle lineFontStyle = null;
 
-    // Counts of node-tracked (and live-updating) lines currently in the deque, kept in
-    // step with every add/remove so refresh sweeps can bail out without allocating
+    // Count of edit-tracked lines currently in the deque, kept in step with every
+    // add/remove/untrack so refresh sweeps can bail out without walking anything
     private int trackedLineCount = 0;
-    private int liveTrackedLineCount = 0;
+    // Per-line fade: newest fade clock base (timestamp or override) of any line pushed so
+    // far, so a fully faded container can skip its render pass without touching the lines
+    private long newestFadeBaseMs = 0;
 
     // Viewport and scrolling
     @Getter protected volatile Rectangle lastViewport = null;
@@ -222,11 +222,23 @@ public class MessageContainer extends Overlay
             return null;
         }
 
-        updateFadeAlpha();
-
         final boolean perLineFade = isFadePerLine();
-        if (!perLineFade && fadeAlpha <= 0.01f)
-            return null; // fully faded; nothing to render
+        // Per-line fade params hoisted so the single flatten pass below computes each
+        // visible line's alpha exactly once per frame
+        final long now = perLineFade ? System.currentTimeMillis() : 0L;
+        final long fadeDelayMs = perLineFade ? Math.max(0, fadeDelaySeconds() * 1000L) : 0L;
+        final int fadeDurMs = perLineFade ? Math.max(1, fadeDurationMs()) : 1;
+        if (perLineFade) {
+            // Per-line mode bypasses the container-wide fade; lines fade individually
+            fadeAlpha = 1f;
+            fading = false;
+            if (isFullyFadedPerLine(now, fadeDelayMs, fadeDurMs))
+                return null; // every line is past its fade; skip the whole pass
+        } else {
+            updateFadeAlpha();
+            if (fadeAlpha <= 0.01f)
+                return null; // fully faded; nothing to render
+        }
 
         Rectangle vp = boundsProvider.get();
         if (vp == null || vp.width <= 0 || vp.height <= 0)
@@ -267,17 +279,18 @@ public class MessageContainer extends Overlay
             final int lineH = fm.getAscent() + fm.getDescent() + config.getLineSpacing();
             lastLineHeight = Math.max(1, lineH);
 
-            // Per-line fade params hoisted so the single flatten pass below computes each
-            // visible line's alpha exactly once per frame
-            final long now = perLineFade ? System.currentTimeMillis() : 0L;
-            final long fadeDelayMs = perLineFade ? Math.max(0, fadeDelaySeconds() * 1000L) : 0L;
-            final int fadeDurMs = perLineFade ? Math.max(1, fadeDurationMs()) : 1;
             float newestLineAlpha = 0f;
+
+            // Visibility filters hoisted out of the per-line loop; each is a config lookup
+            final boolean showPm = config.isShowPrivateMessages();
+            final boolean showNpc = config.isShowNpcMessages();
+            final boolean useFilters = applyChannelFilters && channelFilterState != null;
+            final int filterFlags = useFilters ? channelFilterState.getCurrentFlags() : 0;
 
             // Flatten wrapped lines (oldest to newest)
             final List<VisualLine> all = new ArrayList<>(64);
             for (RichLine rl : lines) {
-                if (!isLineVisible(rl)) {
+                if (!isLineVisible(rl, showPm, showNpc, useFilters, filterFlags)) {
                     continue;
                 }
 
@@ -341,6 +354,11 @@ public class MessageContainer extends Overlay
             final Color timestampOverride = config.getTimestampColor();
             final Color prefixOverride = config.getTypePrefixColor();
             final Color nameOverride = config.getNameColor();
+            // Text style is constant for the frame too; reading it per segment was the
+            // single largest source of config lookups on the render path
+            final Color shadowColor = config.getShadowColor();
+            final int textShadow = config.getTextShadow();
+            final int textOutline = config.getTextOutline();
 
             int y = msgViewport.y + bottomAlignPx - scrollOffsetPx + fm.getAscent();
             int rowIdx = 0;
@@ -410,8 +428,7 @@ public class MessageContainer extends Overlay
 
                         // Draw text with shadow or outline
                         TextDrawUtil.drawTextWithShadow(g, segText, dx, y,
-                            segColor, config.getShadowColor(),
-                            config.getTextShadow(), config.getTextOutline());
+                            segColor, shadowColor, textShadow, textOutline);
 
                         dx += fm.stringWidth(segText);
                         if (dx > right)
@@ -508,9 +525,7 @@ public class MessageContainer extends Overlay
     }
 
     public void clearMessages() {
-        lines.clear();
-        trackedLineCount = 0;
-        liveTrackedLineCount = 0;
+        clear();
         clearChatWidget();
     }
 
@@ -665,11 +680,13 @@ public class MessageContainer extends Overlay
         rl.setDuplicateKey(duplicateKey);
         rl.setCollapsed(collapsed);
 
-        if (source != null && source.getMessageNodeId() != -1) {
+        if (source != null && source.getMessageNode() != null) {
+            rl.setMessageNode(source.getMessageNode());
             rl.setMessageNodeId(source.getMessageNodeId());
             rl.setNodeValueSnapshot(source.getNodeValueSnapshot());
             rl.setSenderPrefix(source.getSenderPrefix());
-            rl.setLiveUpdating(ChatUtil.isLiveUpdatingText(source.getNodeValueSnapshot()));
+            rl.setLiveUpdating(source.isLiveUpdating());
+            rl.setEditTracked(true);
         }
 
         // If this is a collapsed message (has count suffix), remove previous messages with same key
@@ -689,24 +706,18 @@ public class MessageContainer extends Overlay
 
     /**
      * Re-read the MessageNodes behind recently captured lines and rebuild any whose text was
-     * edited after capture (e.g. Chat Commands rewriting a !kc result). Bounded by
-     * MAX_REFRESH_LINES walked per call; when liveOnly is set, only lines matching a
-     * live-updating pattern (system update timer) are re-checked.
+     * edited after capture (e.g. Chat Commands rewriting a !kc result). Each line keeps a
+     * reference to the node it was captured from, so a check is a few field reads and the
+     * whole deque is walked; lines stop being checked once their edit window expires, while
+     * live-updating lines (system update timer) never expire.
      */
-    public void refreshTrackedLines(boolean liveOnly, IntFunction<MessageNode> nodeLookup) {
-        if (!hasTrackedLines(liveOnly))
+    public void refreshTrackedLines() {
+        if (trackedLineCount <= 0)
             return;
 
         final long now = System.currentTimeMillis();
-        int walked = 0;
-        Iterator<RichLine> it = lines.descendingIterator();
-        while (it.hasNext() && walked < MAX_REFRESH_LINES) {
-            RichLine rl = it.next();
-            walked++;
-
-            if (rl.getMessageNodeId() == -1)
-                continue;
-            if (liveOnly && !rl.isLiveUpdating())
+        for (RichLine rl : lines) {
+            if (!rl.isEditTracked())
                 continue;
 
             // Plugin edits (Chat Commands lookups) land within seconds of the message; once
@@ -716,10 +727,10 @@ public class MessageContainer extends Overlay
             // Live-updating lines (system update timer) never expire.
             final boolean expired = !rl.isLiveUpdating() && now - rl.getTimestamp() > EDIT_REFRESH_WINDOW_MS;
 
-            MessageNode node = nodeLookup.apply(rl.getMessageNodeId());
-            if (node == null) {
-                // Node evicted from the client buffers; ids are never re-added, so untrack
-                // permanently instead of paying for the lookup on every future sweep
+            MessageNode node = rl.getMessageNode();
+            if (node == null || node.getId() != rl.getMessageNodeId()) {
+                // The node object no longer carries the captured message (reused by the
+                // client); there is nothing left to track
                 untrackLine(rl);
                 continue;
             }
@@ -734,31 +745,27 @@ public class MessageContainer extends Overlay
         }
     }
 
-    /** True when the deque holds any node-tracked (liveOnly: live-updating) lines. */
-    public boolean hasTrackedLines(boolean liveOnly) {
-        return liveOnly ? liveTrackedLineCount > 0 : trackedLineCount > 0;
+    /** True when the deque holds any line still being checked for edits. */
+    public boolean hasTrackedLines() {
+        return trackedLineCount > 0;
     }
 
     private void onLineAdded(RichLine rl) {
-        if (rl.getMessageNodeId() != -1) {
+        if (rl.isEditTracked())
             trackedLineCount++;
-            if (rl.isLiveUpdating())
-                liveTrackedLineCount++;
-        }
     }
 
     private void onLineRemoved(RichLine rl) {
-        if (rl.getMessageNodeId() != -1) {
+        if (rl.isEditTracked())
             trackedLineCount--;
-            if (rl.isLiveUpdating())
-                liveTrackedLineCount--;
-        }
     }
 
+    /** Stops edit checks for the line; the node reference stays for menu lookups. */
     private void untrackLine(RichLine rl) {
+        if (!rl.isEditTracked())
+            return;
         onLineRemoved(rl);
-        rl.setMessageNodeId(-1);
-        rl.setLiveUpdating(false);
+        rl.setEditTracked(false);
     }
 
     private void rebuildTrackedLine(RichLine rl, MessageNode node, String effectiveText) {
@@ -1282,10 +1289,12 @@ public class MessageContainer extends Overlay
         copy.setSender(source.getSender());
         copy.setReceiver(source.getReceiver());
         copy.setTargetName(source.getTargetName());
+        copy.setMessageNode(source.getMessageNode());
         copy.setMessageNodeId(source.getMessageNodeId());
         copy.setNodeValueSnapshot(source.getNodeValueSnapshot());
         copy.setSenderPrefix(source.getSenderPrefix());
         copy.setLiveUpdating(source.isLiveUpdating());
+        copy.setEditTracked(source.isEditTracked());
 
         // Copy segments (they're immutable-ish, safe to share references)
         copy.getSegs().addAll(source.getSegs());
@@ -1302,6 +1311,9 @@ public class MessageContainer extends Overlay
             rl.setFadeStartOverrideMs(pendingFadeStartOverrideMs);
         lines.addLast(rl);
         onLineAdded(rl);
+        final long fadeBase = rl.getFadeStartOverrideMs() != 0 ? rl.getFadeStartOverrideMs() : rl.getTimestamp();
+        if (fadeBase > newestFadeBaseMs)
+            newestFadeBaseMs = fadeBase;
         while (lines.size() > maxLines) onLineRemoved(lines.removeFirst());
 
         // If we haven't scrolled up, auto-stick to bottom on next render
@@ -1360,7 +1372,7 @@ public class MessageContainer extends Overlay
     public void clear() {
         lines.clear();
         trackedLineCount = 0;
-        liveTrackedLineCount = 0;
+        newestFadeBaseMs = 0;
     }
 
     public void registerMouseListener() {
@@ -1410,8 +1422,7 @@ public class MessageContainer extends Overlay
     private void updateFadeAlpha() {
         final long now = System.currentTimeMillis();
 
-        // Per-line mode bypasses the container-wide fade; lines fade individually
-        if (!config.isFadeEnabled() || config.isFadePerLine()) {
+        if (!config.isFadeEnabled()) {
             fadeAlpha = 1f;
             fading = false;
             return;
@@ -1435,18 +1446,34 @@ public class MessageContainer extends Overlay
         fadeAlpha = easedFadeAlpha(t, dur);
     }
 
-    /** Render visibility filters shared by the flatten pass and per-line fade bookkeeping. */
-    private boolean isLineVisible(RichLine rl) {
-        if (!config.isShowPrivateMessages() && ChatUtil.isPrivateMessage(rl.getType())) {
+    /**
+     * Render visibility filters shared by the flatten pass and per-line fade bookkeeping.
+     * The config-backed inputs are read once by the caller and passed in, so a pass over
+     * the deque costs no config lookups per line.
+     */
+    private boolean isLineVisible(RichLine rl, boolean showPm, boolean showNpc, boolean useFilters, int filterFlags) {
+        final ChatMessageType type = rl.getType();
+        if (!showPm && ChatUtil.isPrivateMessage(type))
             return false;
-        }
 
-        if (!config.isShowNpcMessages() && ChatUtil.isNpcMessage(rl.getType())) {
+        if (!showNpc && ChatUtil.isNpcMessage(type))
             return false;
-        }
 
         // Channel filter check - only apply to containers with filters enabled (All tab)
-        return !applyChannelFilters || channelFilterState == null || channelFilterState.shouldShowMessage(rl.getType());
+        return !useFilters || channelFilterState.shouldShowMessageWithFlags(type, filterFlags);
+    }
+
+    /**
+     * Per-line fade steady state: once the newest fade clock base of any line (or the last
+     * global reset) plus delay and duration is behind us, every line has alpha 0 and the
+     * render pass can be skipped without touching fonts or lines. The base is tracked over
+     * all pushed lines, visible or not, so it can only delay the skip, never draw early.
+     */
+    private boolean isFullyFadedPerLine(long now, long delayMs, int durationMs) {
+        if (lines.isEmpty())
+            return true;
+        final long base = Math.max(newestFadeBaseMs, lastFadeResetMs);
+        return now > base + delayMs + durationMs;
     }
 
     /**
@@ -1475,9 +1502,14 @@ public class MessageContainer extends Overlay
      * suppressed line renders at the current overlay alpha instead of reviving the fade.
      */
     protected void beginInheritedFadePush() {
+        final boolean showPm = config.isShowPrivateMessages();
+        final boolean showNpc = config.isShowNpcMessages();
+        final boolean useFilters = applyChannelFilters && channelFilterState != null;
+        final int filterFlags = useFilters ? channelFilterState.getCurrentFlags() : 0;
+
         long newestBase = 0;
         for (RichLine rl : lines) {
-            if (!isLineVisible(rl))
+            if (!isLineVisible(rl, showPm, showNpc, useFilters, filterFlags))
                 continue;
             final long override = rl.getFadeStartOverrideMs();
             final long base = override != 0 ? override : rl.getTimestamp();

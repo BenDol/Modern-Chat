@@ -2,11 +2,9 @@ package com.modernchat.util;
 
 import com.modernchat.ModernChatPlugin;
 import lombok.extern.slf4j.Slf4j;
-import net.runelite.api.ChatLineBuffer;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.IndexedSprite;
-import net.runelite.api.MessageNode;
 import net.runelite.api.Player;
 import net.runelite.api.ScriptID;
 import net.runelite.api.VarClientInt;
@@ -29,8 +27,6 @@ import java.awt.Point;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
@@ -183,26 +179,6 @@ public class ClientUtil
             return true;
         }
         return false;
-    }
-
-    /**
-     * Builds an id -> MessageNode index of every chat line the client currently retains,
-     * in a single pass over the chat line buffers. Ids absent from the index have been
-     * evicted and are never re-added.
-     * <p>
-     * MUST be on client thread.
-     */
-    public static Map<Integer, MessageNode> buildMessageNodeIndex(Client client) {
-        Map<Integer, MessageNode> index = new HashMap<>();
-        for (ChatLineBuffer buf : client.getChatLineMap().values()) {
-            if (buf == null) continue;
-            for (MessageNode n : buf.getLines()) {
-                if (n != null) {
-                    index.put(n.getId(), n);
-                }
-            }
-        }
-        return index;
     }
 
     public static void clearChatInput(Client client, ClientThread clientThread, Runnable callback) {

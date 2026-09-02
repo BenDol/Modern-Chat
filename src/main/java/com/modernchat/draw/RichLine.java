@@ -2,6 +2,7 @@ package com.modernchat.draw;
 
 import lombok.Data;
 import net.runelite.api.ChatMessageType;
+import net.runelite.api.MessageNode;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,8 +24,12 @@ public final class RichLine
      *  lines inherit the current overlay fade instead of reviving it */
     private long fadeStartOverrideMs;
 
-    /** Id of the MessageNode this line was captured from, or -1 when untracked */
+    /** The MessageNode this line was captured from, or null when no node is available */
+    private MessageNode messageNode;
+    /** Id of that node at capture time, or -1; detects the client reusing the node object */
     private int messageNodeId = -1;
+    /** True while the node is still re-checked for edits by other plugins */
+    private boolean editTracked;
     /** The node's effective text when this line was last (re)built, for change detection */
     private String nodeValueSnapshot;
     /** Composed sender part (icons + name + ": ") reused when rebuilding the line text */

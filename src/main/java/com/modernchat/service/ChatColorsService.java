@@ -1,12 +1,13 @@
 package com.modernchat.service;
 
 import com.modernchat.ModernChatConfig;
-import com.modernchat.overlay.MessageContainer;
+import com.modernchat.ModernChatConfigBase;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.events.ProfileChanged;
 
 import javax.annotation.Nullable;
 import javax.inject.Inject;
@@ -60,16 +61,21 @@ public class ChatColorsService implements ChatService {
 
     private final Map<Channel, Color> opaqueColors = new ConcurrentHashMap<>();
     private final Map<Channel, Color> transparentColors = new ConcurrentHashMap<>();
+    // Cached general_UseChatColorsPlugin: colors are resolved per message and for the input
+    // line on every frame, so the toggle must not go through the config proxy each time
+    private volatile boolean enabled = false;
 
     @Override
     public void startUp() {
         eventBus.register(this);
+        refreshEnabled();
         refreshConfig();
     }
 
     @Override
     public void shutDown() {
         eventBus.unregister(this);
+        enabled = false;
         opaqueColors.clear();
         transparentColors.clear();
     }
@@ -78,7 +84,24 @@ public class ChatColorsService implements ChatService {
     public void onConfigChanged(ConfigChanged e) {
         if (TEXTRECOLOR_GROUP.equals(e.getGroup())) {
             refreshConfig();
+        } else if (ModernChatConfig.GROUP.equals(e.getGroup())
+            && ModernChatConfigBase.Keys.general_UseChatColorsPlugin.equals(e.getKey())) {
+            refreshEnabled();
         }
+    }
+
+    @Subscribe
+    public void onProfileChanged(ProfileChanged e) {
+        refreshEnabled();
+        refreshConfig();
+    }
+
+    /**
+     * Whether the user opted into Chat Colors (general_UseChatColorsPlugin). Callers can skip
+     * their own backdrop lookups when this is false.
+     */
+    public boolean isEnabled() {
+        return enabled;
     }
 
     /**
@@ -93,7 +116,7 @@ public class ChatColorsService implements ChatService {
      * @return The color to use, or null if unavailable
      */
     public @Nullable Color getColor(Channel channel, boolean isTransparentBackdrop) {
-        if (channel == null || !config.general_UseChatColorsPlugin()) {
+        if (channel == null || !enabled) {
             return null;
         }
 
@@ -104,19 +127,8 @@ public class ChatColorsService implements ChatService {
         return isTransparentBackdrop ? opaqueColors.get(channel) : transparentColors.get(channel);
     }
 
-    /**
-     * Convenience over {@link #getColor(Channel, boolean)} that derives the transparency flag
-     * from the caller's backdrop color (see {@link MessageContainer#isTransparentBackdrop(Color)})
-     * and falls back to the given color when Chat Colors has nothing configured.
-     *
-     * @param channel The chat channel to look up
-     * @param backdropColor The backdrop color of the rendering surface
-     * @param fallback The color to use when Chat Colors has no color for the channel
-     * @return The Chat Colors color, or the fallback
-     */
-    public Color getColorOrDefault(Channel channel, Color backdropColor, Color fallback) {
-        Color c = getColor(channel, MessageContainer.isTransparentBackdrop(backdropColor));
-        return c != null ? c : fallback;
+    private void refreshEnabled() {
+        enabled = config.general_UseChatColorsPlugin();
     }
 
     private void refreshConfig() {
@@ -130,7 +142,7 @@ public class ChatColorsService implements ChatService {
             if (transparent != null) transparentColors.put(channel, transparent);
         }
 
-        log.debug("Chat Colors config refreshed: opaqueColors={}, transparentColors={}",
-            opaqueColors.size(), transparentColors.size());
+        log.debug("Chat Colors config refreshed: enabled={}, opaqueColors={}, transparentColors={}",
+            enabled, opaqueColors.size(), transparentColors.size());
     }
 }

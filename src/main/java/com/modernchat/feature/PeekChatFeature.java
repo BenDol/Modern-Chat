@@ -50,6 +50,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.awt.Color;
+import java.util.function.Supplier;
 
 import static com.modernchat.feature.PeekChatFeature.PeekChatFeatureConfig;
 
@@ -161,18 +162,29 @@ public class PeekChatFeature extends AbstractChatFeature<PeekChatFeatureConfig>
 
 			// Chat Colors has no welcome message color; fall back to Modern Chat's general welcome color
 			@Override public Color getWelcomeColor() { return config.general_WelcomeChatColor(); }
-			@Override public Color getPublicColor() { return chatColorsOrDefault(ChatColorsService.Channel.PUBLIC, config.general_PublicChatColor()); }
-			@Override public Color getPrivateColor() { return chatColorsOrDefault(ChatColorsService.Channel.PRIVATE, config.general_PrivateChatColor()); }
-			@Override public Color getFriendColor() { return chatColorsOrDefault(ChatColorsService.Channel.FRIENDS, config.general_FriendsChatColor()); }
-			@Override public Color getClanColor() { return chatColorsOrDefault(ChatColorsService.Channel.CLAN, config.general_ClanChatColor()); }
-			@Override public Color getClanGuestColor() { return chatColorsOrDefault(ChatColorsService.Channel.CLAN_GUEST, config.getClanGuestColor()); }
-			@Override public Color getSystemColor() { return chatColorsOrDefault(ChatColorsService.Channel.SYSTEM, config.general_SystemChatColor()); }
-			@Override public Color getTradeColor() { return chatColorsOrDefault(ChatColorsService.Channel.TRADE, config.general_TradeChatColor()); }
+			@Override public Color getPublicColor() { return chatColorsOrDefault(ChatColorsService.Channel.PUBLIC, config::general_PublicChatColor); }
+			@Override public Color getPrivateColor() { return chatColorsOrDefault(ChatColorsService.Channel.PRIVATE, config::general_PrivateChatColor); }
+			@Override public Color getFriendColor() { return chatColorsOrDefault(ChatColorsService.Channel.FRIENDS, config::general_FriendsChatColor); }
+			@Override public Color getClanColor() { return chatColorsOrDefault(ChatColorsService.Channel.CLAN, config::general_ClanChatColor); }
+			@Override public Color getClanGuestColor() { return chatColorsOrDefault(ChatColorsService.Channel.CLAN_GUEST, config::getClanGuestColor); }
+			@Override public Color getSystemColor() { return chatColorsOrDefault(ChatColorsService.Channel.SYSTEM, config::general_SystemChatColor); }
+			@Override public Color getTradeColor() { return chatColorsOrDefault(ChatColorsService.Channel.TRADE, config::general_TradeChatColor); }
 		};
 	}
 
-	private Color chatColorsOrDefault(ChatColorsService.Channel channel, Color fallback) {
-		return chatColorsService.getColorOrDefault(channel, mainConfig.featurePeek_BackgroundColor(), fallback);
+	/**
+	 * Chat Colors colour for the channel when the integration is on and the user set one,
+	 * otherwise the plugin's own colour. The backdrop lookup and the fallback are only
+	 * evaluated on the branch that needs them: this runs per peeked message.
+	 */
+	private Color chatColorsOrDefault(ChatColorsService.Channel channel, Supplier<Color> fallback) {
+		if (chatColorsService.isEnabled()) {
+			Color c = chatColorsService.getColor(channel,
+				MessageContainer.isTransparentBackdrop(mainConfig.featurePeek_BackgroundColor()));
+			if (c != null)
+				return c;
+		}
+		return fallback.get();
 	}
 
 	protected MessageContainerConfig partitionConfig(PeekChatFeatureConfig cfg) {
@@ -485,7 +497,7 @@ public class PeekChatFeature extends AbstractChatFeature<PeekChatFeatureConfig>
 		// Rebuild peeked lines whose MessageNodes were edited by other plugins (issue #20);
 		// the shared sweep dedupes when the redesign feature already ran it this cycle
 		if (e.getScriptId() == ScriptID.BUILD_CHATBOX) {
-			chatOverlay.refreshTrackedLines(false);
+			chatOverlay.refreshTrackedLines();
 		}
 	}
 
@@ -493,7 +505,7 @@ public class PeekChatFeature extends AbstractChatFeature<PeekChatFeatureConfig>
 	public void onGameTick(GameTick e) {
 		// Full sweep per tick (BUILD_CHATBOX never fires for the hidden chatbox); the shared
 		// sweep dedupes when the redesign feature already ran it this cycle
-		chatOverlay.refreshTrackedLines(false);
+		chatOverlay.refreshTrackedLines();
 	}
 
 	@Subscribe

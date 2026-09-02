@@ -50,6 +50,21 @@ public class ChannelFilterState {
     }
 
     /**
+     * Snapshot of the current chat mode's filter flags. Render passes read this once per
+     * frame and test each line against it with {@link #shouldShowMessageWithFlags} instead
+     * of paying a config lookup per line.
+     */
+    public int getCurrentFlags() {
+        return config == null ? 0 : config.getChannelFilterFlags(currentChatMode);
+    }
+
+    /** {@link #shouldShowMessage(ChatMessageType)} against a flags snapshot from {@link #getCurrentFlags()}. */
+    public boolean shouldShowMessageWithFlags(ChatMessageType messageType, int flags) {
+        ChannelFilterType filterType = mapMessageTypeToFilter(messageType);
+        return filterType == null || !filterType.isDisabledIn(flags);
+    }
+
+    /**
      * Check if a message type should be shown for a specific chat mode's filters.
      * This is used by PeekOverlay to respect the source tab's channel filters.
      */

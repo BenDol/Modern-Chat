@@ -22,8 +22,10 @@ public class ChatPeekOverlay extends MessageContainer
     public ChatPeekOverlay() {
         setPeekOverlay(true);
         setCanShowDecider((c) -> {
+            // The system widget check is the per-client-tick snapshot; the direct widget
+            // walk used to run here on every frame and every client tick
             return !isHidden() && (chatProxy == null ||
-                (chatProxy.isHidden() && chatProxy.isLegacyHidden() && !ClientUtil.isSystemWidgetActive(client)));
+                (chatProxy.isHidden() && chatProxy.isLegacyHidden() && !chatProxy.isSystemWidgetActive()));
         });
         setBoundsProvider(() -> chatProxy != null ? chatProxy.getBounds() : null);
     }
