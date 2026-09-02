@@ -686,7 +686,7 @@ public class MessageContainer extends Overlay
             rl.setNodeValueSnapshot(source.getNodeValueSnapshot());
             rl.setSenderPrefix(source.getSenderPrefix());
             rl.setLiveUpdating(source.isLiveUpdating());
-            rl.setEditTracked(true);
+            rl.setTracked(true);
         }
 
         // If this is a collapsed message (has count suffix), remove previous messages with same key
@@ -717,7 +717,7 @@ public class MessageContainer extends Overlay
 
         final long now = System.currentTimeMillis();
         for (RichLine rl : lines) {
-            if (!rl.isEditTracked())
+            if (!rl.isTracked())
                 continue;
 
             // Plugin edits (Chat Commands lookups) land within seconds of the message; once
@@ -745,27 +745,22 @@ public class MessageContainer extends Overlay
         }
     }
 
-    /** True when the deque holds any line still being checked for edits. */
-    public boolean hasTrackedLines() {
-        return trackedLineCount > 0;
-    }
-
     private void onLineAdded(RichLine rl) {
-        if (rl.isEditTracked())
+        if (rl.isTracked())
             trackedLineCount++;
     }
 
     private void onLineRemoved(RichLine rl) {
-        if (rl.isEditTracked())
+        if (rl.isTracked())
             trackedLineCount--;
     }
 
     /** Stops edit checks for the line; the node reference stays for menu lookups. */
     private void untrackLine(RichLine rl) {
-        if (!rl.isEditTracked())
+        if (!rl.isTracked())
             return;
         onLineRemoved(rl);
-        rl.setEditTracked(false);
+        rl.setTracked(false);
     }
 
     private void rebuildTrackedLine(RichLine rl, MessageNode node, String effectiveText) {
@@ -1294,7 +1289,7 @@ public class MessageContainer extends Overlay
         copy.setNodeValueSnapshot(source.getNodeValueSnapshot());
         copy.setSenderPrefix(source.getSenderPrefix());
         copy.setLiveUpdating(source.isLiveUpdating());
-        copy.setEditTracked(source.isEditTracked());
+        copy.setTracked(source.isTracked());
 
         // Copy segments (they're immutable-ish, safe to share references)
         copy.getSegs().addAll(source.getSegs());

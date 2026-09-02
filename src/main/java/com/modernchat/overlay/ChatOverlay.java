@@ -122,6 +122,7 @@ import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -284,9 +285,9 @@ public class ChatOverlay extends OverlayPanel
     private long filterFlashUntilMs = 0; // Timestamp until which the filter indicator should flash
     // Tinted filter icon, rebuilt only when the source icon or the tint colour changes;
     // tinting on every frame allocated a BufferedImage and ran a per-pixel loop each time
-    private BufferedImage tintedFilterIcon;
-    private BufferedImage tintedFilterIconSource;
-    private Color tintedFilterIconColor;
+    private volatile BufferedImage tintedFilterIcon;
+    private volatile BufferedImage tintedFilterIconSource;
+    private volatile Color tintedFilterIconColor;
     private static final long FILTER_FLASH_DURATION_MS = 5_000; // 5 seconds
 
     // Report button / session timer
@@ -1044,7 +1045,7 @@ public class ChatOverlay extends OverlayPanel
     }
 
     private BufferedImage getTintedFilterIcon(BufferedImage src, Color tint) {
-        if (tintedFilterIcon == null || tintedFilterIconSource != src || !tint.equals(tintedFilterIconColor)) {
+        if (tintedFilterIcon == null || tintedFilterIconSource != src || !Objects.equals(tint, tintedFilterIconColor)) {
             tintedFilterIcon = tintImage(src, tint);
             tintedFilterIconSource = src;
             tintedFilterIconColor = tint;
@@ -2073,7 +2074,16 @@ public class ChatOverlay extends OverlayPanel
         return OverlayLayer.UNDER_WIDGETS;
     }
 
-    public synchronized void applyLayer() {
+    /**
+     * Applies the target layer on the client thread (inline when already there). Callers
+     * are AWT focus changes, config changes on the EDT and the render pass itself, and the
+     * layer field is read by the renderer, so the swap must not happen off-thread.
+     */
+    public void applyLayer() {
+        clientThread.invoke(this::applyLayerNow);
+    }
+
+    private synchronized void applyLayerNow() {
         OverlayLayer target = getTargetLayer();
         if (getLayer() == target)
             return;
@@ -2206,9 +2216,10 @@ public class ChatOverlay extends OverlayPanel
             messageService.sendMessage(message, prefix.getMode(), null);
         }
 
-        // Vanilla "Chatbox Mode - Set Automatically" makes plain aliases behave sticky
+        // Vanilla "Chatbox Mode - Set Automatically" makes plain aliases behave sticky.
+        // Tab and container state belongs to the client thread; this runs on the AWT key thread
         if (prefix.isSticky() || chatboxModeAutoset)
-            switchInputMode(prefix.getMode());
+            clientThread.invoke(() -> switchInputMode(prefix.getMode()));
 
         return true;
     }
@@ -3051,6 +3062,11 @@ public class ChatOverlay extends OverlayPanel
                 pendingCommandMode = true;
                 ChatProxy chatProxy = chatProxyProvider.get();
                 clientThread.invokeAtTickEnd(() -> {
+                    // A shutDown in the meantime cleared the pending flag; do not re-arm
+                    // command mode on an overlay that is no longer running
+                    if (!pendingCommandMode)
+                        return;
+
                     // Flip the flag atomically with the legacy-chat show so a same-tick
                     // hideLegacyChat (BUILD_CHATBOX) can't clear it before the session starts
                     commandMode = true;

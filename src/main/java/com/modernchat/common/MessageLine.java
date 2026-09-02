@@ -1,5 +1,6 @@
 package com.modernchat.common;
 
+import lombok.EqualsAndHashCode;
 import lombok.ToString;
 import lombok.Value;
 import net.runelite.api.ChatMessageType;
@@ -23,7 +24,9 @@ public class MessageLine
     boolean collapsed;
     /** Icon ID from the sender's name tag (e.g. ironman icon), or -1 if none */
     int senderIconId;
-    /** The MessageNode this line was captured from, or null when no node is available */
+    /** The MessageNode this line was captured from, or null when no node is available.
+     *  A live client object: kept out of equality and toString, messageNodeId identifies it */
+    @ToString.Exclude @EqualsAndHashCode.Exclude
     @Nullable MessageNode messageNode;
     /** Id of the MessageNode this line was captured from, or -1 when no node is available */
     int messageNodeId;

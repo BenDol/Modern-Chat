@@ -3,7 +3,10 @@ package com.modernchat.util;
 import com.modernchat.common.ChatMessageBuilder;
 import com.modernchat.common.ChatMode;
 import com.modernchat.common.MessageLine;
+
 import com.google.common.base.CharMatcher;
+import lombok.Value;
+
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.FriendsChatManager;
@@ -20,7 +23,7 @@ import net.runelite.api.clan.ClanSettings;
 import net.runelite.api.clan.ClanTitle;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.widgets.Widget;
-import lombok.Value;
+
 import net.runelite.client.chat.ChatColorType;
 import net.runelite.client.game.ChatIconManager;
 import net.runelite.client.util.ColorUtil;
@@ -429,9 +432,10 @@ public class ChatUtil
 
     /**
      * Same normalisation as {@link Text#toJagexName}, which compiles its regex on every call;
-     * this runs for every clan and friends chat message, twice (redesign and peek).
+     * this runs for every clan and friends chat message, twice (redesign and peek). Use this
+     * everywhere the plugin normalises a name so there is a single implementation.
      */
-    static String toJagexName(String str) {
+    public static String toJagexName(String str) {
         return CharMatcher.ascii().retainFrom(JAGEX_NAME_SEPARATORS.matcher(str).replaceAll(" ")).trim();
     }
 
