@@ -257,6 +257,8 @@ public class PeekChatFeature extends AbstractChatFeature<PeekChatFeatureConfig>
 		// The overlay must be ready before we subscribe: startup runs off the client
 		// thread, so an event can be delivered the moment we are on the bus
 		chatPeekOverlay.startUp(partitionConfig(config), ChatMode.PUBLIC, false);
+		// Visibility events were not delivered while stopped
+		chatPeekOverlay.setHidden(chatOverlay.isEnabled() && !chatOverlay.isHidden());
 
 		super.startUp();
 
@@ -313,7 +315,8 @@ public class PeekChatFeature extends AbstractChatFeature<PeekChatFeatureConfig>
 			return;
 
 		if (chatPeekOverlay != null) {
-			chatPeekOverlay.dirty();
+			// Config changes arrive on the EDT; the line deque belongs to the client thread
+			clientThread.invoke(chatPeekOverlay::dirty);
 			chatPeekOverlay.resetFade();
 
 			// Re-register the overlay on the target layer when the layering setting changes
@@ -460,9 +463,12 @@ public class PeekChatFeature extends AbstractChatFeature<PeekChatFeatureConfig>
 	private void setPeekSource(String tabKey) {
 		configManager.setConfiguration(ModernChatConfig.GROUP, ModernChatConfigBase.Keys.featurePeek_SourceTabKey,
 			tabKey == null ? "" : tabKey);
-		chatPeekOverlay.clearMessages();
-		populateFromTabContainer(tabKey);
-		chatPeekOverlay.resetFade();
+		// Reached from AWT when a tab is closed; the line deques belong to the client thread
+		clientThread.invoke(() -> {
+			chatPeekOverlay.clearMessages();
+			populateFromTabContainer(tabKey);
+			chatPeekOverlay.resetFade();
+		});
 	}
 
 	private void populateFromTabContainer(String tabKey) {

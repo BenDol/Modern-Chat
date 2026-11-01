@@ -248,6 +248,8 @@ public class ModernChatPlugin extends Plugin {
 		}
 		profileService.shutDown();
 
+		clientThread.invoke(this::resetSplitPmAnchor);
+
 		widgetBucket.shutDown();
         filterService.shutDown();
         messageService.shutDown();

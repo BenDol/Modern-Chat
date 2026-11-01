@@ -19,8 +19,6 @@ import net.runelite.client.eventbus.Subscribe;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.awt.Color;
-import java.util.Timer;
-import java.util.TimerTask;
 
 @Slf4j
 @Singleton
@@ -30,7 +28,11 @@ public class TutorialService implements ChatService
     @Inject private NotificationService notificationService;
     @Inject private ChatOverlay chatOverlay;
 
-    @Getter private TutorialState state = TutorialState.NOT_STARTED;
+    @Getter private volatile TutorialState state = TutorialState.NOT_STARTED;
+
+    // Next step, run from the game tick once its delay has passed
+    private volatile Runnable pendingStep = null;
+    private volatile long pendingStepAtMs = 0L;
 
     @Override
     public void startUp() {
@@ -55,13 +57,27 @@ public class TutorialService implements ChatService
     public void shutDown() {
         eventBus.unregister(this);
 
+        pendingStep = null;
         state = TutorialState.NOT_STARTED;
+    }
+
+    private void runAfter(long delayMs, Runnable step) {
+        pendingStepAtMs = System.currentTimeMillis() + delayMs;
+        pendingStep = step;
     }
 
     @Subscribe
     public void onGameTick(GameTick tick) {
-        if (!chatOverlay.isEnabled())
+        if (!chatOverlay.isEnabled()) {
             shutDown();
+            return;
+        }
+
+        final Runnable step = pendingStep;
+        if (step != null && System.currentTimeMillis() >= pendingStepAtMs) {
+            pendingStep = null;
+            step.run();
+        }
     }
 
     @Subscribe
@@ -94,38 +110,31 @@ public class TutorialService implements ChatService
     public void onTabChangeEvent(TabChangeEvent e) {
         if (state == TutorialState.AWAITING_TAB_SWITCH) {
             log.debug("Chat tab switched, proceeding with tutorial");
-            new Timer().schedule(new TimerTask()
-            {
-                @Override
-                public void run() {
-                    notificationService.pushChatMessage(new ChatMessageBuilder()
-                        .append("Nice! Now try ")
-                        .append(Color.ORANGE, "sending a message")
-                        .append(" in a chat mode channel by typing into the input box and pressing ")
-                        .append(Color.ORANGE, "Enter"));
+            runAfter(400, () -> {
+                notificationService.pushChatMessage(new ChatMessageBuilder()
+                    .append("Nice! Now try ")
+                    .append(Color.ORANGE, "sending a message")
+                    .append(" in a chat mode channel by typing into the input box and pressing ")
+                    .append(Color.ORANGE, "Enter"));
 
-                    state = TutorialState.AWAITING_CHAT_SEND;
-                }
-            }, 400);
+                state = TutorialState.AWAITING_CHAT_SEND;
+            });
         } else if (state == TutorialState.AWAITING_PRIVATE_CHAT && e.getNewTab().isPrivate()) {
             log.debug("Private chat sent, completing tutorial");
-            new Timer().schedule(new TimerTask() {
-                @Override
-                public void run() {
-                    notificationService.pushChatMessage(new ChatMessageBuilder()
-                        .append("Congratulations! You have completed the Modern Chat tutorial. " +
-                            "Check out the settings to customize your chat experience even more! Some features to note are: ")
-                        .append(Color.ORANGE, "resizeable chat").append(", ")
-                        .append(Color.ORANGE, "moveable tabs").append(", ")
-                        .append(Color.ORANGE, "input selection").append(", ")
-                        .append(Color.ORANGE, "input navigation").append(", ")
-                        .append(Color.ORANGE, "chat history (shift up/down)")
-                        .append(" and much more!"));
+            runAfter(600, () -> {
+                notificationService.pushChatMessage(new ChatMessageBuilder()
+                    .append("Congratulations! You have completed the Modern Chat tutorial. " +
+                        "Check out the settings to customize your chat experience even more! Some features to note are: ")
+                    .append(Color.ORANGE, "resizeable chat").append(", ")
+                    .append(Color.ORANGE, "moveable tabs").append(", ")
+                    .append(Color.ORANGE, "input selection").append(", ")
+                    .append(Color.ORANGE, "input navigation").append(", ")
+                    .append(Color.ORANGE, "chat history (shift up/down)")
+                    .append(" and much more!"));
 
-                    state = TutorialState.COMPLETED;
-                    shutDown();
-                }
-            }, 600);
+                state = TutorialState.COMPLETED;
+                shutDown();
+            });
         } else {
             log.warn("Unexpected tutorial state: {}", state);
         }
@@ -135,23 +144,20 @@ public class TutorialService implements ChatService
     public void onChatMessageSentEvent(ChatMessageSentEvent e) {
         if (state == TutorialState.AWAITING_CHAT_SEND) {
             log.debug("Chat message sent, proceeding with tutorial");
-            new Timer().schedule(new TimerTask() {
-                @Override
-                public void run() {
-                    notificationService.pushChatMessage(new ChatMessageBuilder()
-                        .append("Great! Now try ")
-                        .append(Color.ORANGE, "opening a private channel")
-                        .append(" to message another player, by ")
-                        .append(Color.ORANGE, "right-clicking")
-                        .append(" on their name in chat, name in friends list or character in the world, you will see the ")
-                        .append(Color.ORANGE, "Chat with")
-                        .append(" or ")
-                        .append(Color.ORANGE, "Message")
-                        .append(" option appear."));
+            runAfter(600, () -> {
+                notificationService.pushChatMessage(new ChatMessageBuilder()
+                    .append("Great! Now try ")
+                    .append(Color.ORANGE, "opening a private channel")
+                    .append(" to message another player, by ")
+                    .append(Color.ORANGE, "right-clicking")
+                    .append(" on their name in chat, name in friends list or character in the world, you will see the ")
+                    .append(Color.ORANGE, "Chat with")
+                    .append(" or ")
+                    .append(Color.ORANGE, "Message")
+                    .append(" option appear."));
 
-                    state = TutorialState.AWAITING_PRIVATE_CHAT;
-                }
-            }, 600);
+                state = TutorialState.AWAITING_PRIVATE_CHAT;
+            });
         } else {
             log.warn("Unexpected tutorial state: {}", state);
         }

@@ -57,6 +57,7 @@ public class MessageHistoryChatFeature extends AbstractChatFeature<MessageHistor
     private int navIndex = -1;
     private String stashedDraft = null; // draft before navigation started
     private String suppressedInput = null; // one-shot ChatboxInput echo to skip (client thread)
+    private volatile boolean historyLoaded = false; // history holds this account's saved list
 
     @Inject private Client client;
     @Inject private ClientThread clientThread;
@@ -93,6 +94,12 @@ public class MessageHistoryChatFeature extends AbstractChatFeature<MessageHistor
         super.startUp();
         keyManager.registerKeyListener(this);
         resetNavState();
+
+        // Enabled mid-session: no LOGGED_IN event will follow to load it
+        clientThread.invoke(() -> {
+            if (client.getGameState() == GameState.LOGGED_IN)
+                loadHistory();
+        });
     }
 
     @Override
@@ -102,6 +109,7 @@ public class MessageHistoryChatFeature extends AbstractChatFeature<MessageHistor
         resetNavState();
         saveHistory();
         history.clear();
+        historyLoaded = false;
         suppressedInput = null;
     }
 
@@ -153,6 +161,7 @@ public class MessageHistoryChatFeature extends AbstractChatFeature<MessageHistor
         } else if (e.getGameState() == GameState.LOGIN_SCREEN || e.getGameState() == GameState.HOPPING) {
             // Clear history when logging out
             history.clear();
+            historyLoaded = false;
         }
 
         resetNavState(); // reset navigation state
@@ -268,6 +277,7 @@ public class MessageHistoryChatFeature extends AbstractChatFeature<MessageHistor
         try {
             // Per-account configuration
             String json = configManager.getRSProfileConfiguration(ModernChatConfig.GROUP, ModernChatConfig.HISTORY_KEY);
+            historyLoaded = client.getGameState() == GameState.LOGGED_IN;
             if (json == null || json.isEmpty()) return;
 
             Type listType = new TypeToken<List<String>>() {}.getType();
@@ -286,11 +296,16 @@ public class MessageHistoryChatFeature extends AbstractChatFeature<MessageHistor
             history.clear();
             history.addAll(trimmed);
         } catch (Exception ex) {
+            historyLoaded = false;
             log.warn("Failed to load message history", ex);
         }
     }
 
     private void saveHistory() {
+        // Saving a list that was never loaded would replace the account's saved history
+        if (!historyLoaded)
+            return;
+
         try {
             int max = Math.max(1, config.featureMessageHistory_MaxEntries());
             List<String> toSave = history;

@@ -12,7 +12,9 @@ import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
+import net.runelite.api.GameState;
 import net.runelite.api.events.ChatMessage;
+import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.PostClientTick;
 import net.runelite.api.events.VarClientStrChanged;
 import net.runelite.api.gameval.VarClientID;
@@ -29,8 +31,6 @@ import javax.inject.Singleton;
 import java.awt.Color;
 import java.awt.event.KeyEvent;
 import java.util.Locale;
-import java.util.Timer;
-import java.util.TimerTask;
 
 @Slf4j
 @Singleton
@@ -51,9 +51,12 @@ public class PrivateChatService implements ChatService, KeyListener {
 
     // Queue to execute scripts after the frame (avoids reentrancy)
     @Getter
-    private String pmTarget = null;
-    private String pendingPmTarget = null;
-    private String pendingPrefill = null;
+    private volatile String pmTarget = null;
+    private volatile String pendingPmTarget = null;
+    private volatile String pendingPrefill = null;
+    // Compose window to bring back once the send lock expires; polled on the client thread
+    private volatile String reopenPmTarget = null;
+    private volatile long reopenPmAtMs = 0L;
 
     @Override
     public void startUp() {
@@ -77,6 +80,7 @@ public class PrivateChatService implements ChatService, KeyListener {
         pmTarget = null;
         pendingPmTarget = null;
         pendingPrefill = null;
+        reopenPmTarget = null;
         canShowLockMessage = true;
     }
 
@@ -129,7 +133,20 @@ public class PrivateChatService implements ChatService, KeyListener {
     }
 
     @Subscribe
+    public void onGameStateChanged(GameStateChanged e) {
+        if (e.getGameState() == GameState.LOGIN_SCREEN)
+            reset();
+    }
+
+    @Subscribe
     public void onPostClientTick(PostClientTick e) {
+        final String reopen = reopenPmTarget;
+        if (reopen != null && System.currentTimeMillis() >= reopenPmAtMs) {
+            reopenPmTarget = null;
+            if (StringUtil.isNullOrEmpty(pmTarget))
+                setPmTarget(reopen);
+        }
+
         if (ClientUtil.isSystemTextEntryActive(client)) {
             // If a system prompt is active, don't open PM interface
             return;
@@ -184,13 +201,8 @@ public class PrivateChatService implements ChatService, KeyListener {
 
         if (lockDelay < 10000) {
             messageBuilder.append(" (reopening chat momentarily)");
-            new Timer().schedule(new TimerTask() {
-                @Override
-                public void run() {
-                    if (StringUtil.isNullOrEmpty(getPmTarget()))
-                        setPmTarget(lastPmTarget);
-                }
-            }, lockDelay);
+            reopenPmAtMs = System.currentTimeMillis() + lockDelay;
+            reopenPmTarget = lastPmTarget;
         }
 
         notificationService.pushChatMessage(messageBuilder);
@@ -202,6 +214,8 @@ public class PrivateChatService implements ChatService, KeyListener {
     }
 
     public void cancelPrivateMessage() {
+        reopenPmTarget = null;
+
         String lastPmTarget = getPmTarget();
         if (lastPmTarget == null || lastPmTarget.isEmpty()) {
             return;

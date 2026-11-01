@@ -486,7 +486,8 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
         if (!key.startsWith(getConfigGroup() + "_"))
             return;
 
-        overlay.dirty();
+        // Config changes arrive on the EDT; the line deques belong to the client thread
+        clientThread.invoke(overlay::dirty);
 
         // Re-register the overlay on the target layer when layering settings change
         if (key.equals(ModernChatConfigBase.Keys.featureRedesign_RenderBehindInterfaces)

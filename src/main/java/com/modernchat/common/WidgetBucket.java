@@ -41,11 +41,25 @@ public class WidgetBucket {
     private Widget dialogOptions = null;
 
     public void startUp() {
+        clearCache(); // events missed while stopped may have invalidated these
         eventBus.register(this);
     }
 
     public void shutDown() {
         eventBus.unregister(this);
+        clearCache();
+    }
+
+    private void clearCache() {
+        chatBoxArea = null;
+        chatWidget = null;
+        chatParentWidget = null;
+        chatViewportWidget = null;
+        messageLayerWidget = null;
+        pmWidget = null;
+        dialogLeft = null;
+        dialogRight = null;
+        dialogOptions = null;
     }
 
     // Runs before other subscribers so nothing reads a widget from the previous
@@ -96,15 +110,7 @@ public class WidgetBucket {
         if (e.getGameState() == GameState.LOGIN_SCREEN
          || e.getGameState() == GameState.LOGGING_IN
          || e.getGameState() == GameState.HOPPING) {
-            chatBoxArea = null;
-            chatWidget = null;
-            chatParentWidget = null;
-            chatViewportWidget = null;
-            messageLayerWidget = null;
-            pmWidget = null;
-            dialogLeft = null;
-            dialogRight = null;
-            dialogOptions = null;
+            clearCache();
         }
     }
     public Widget getDialogLeft() {

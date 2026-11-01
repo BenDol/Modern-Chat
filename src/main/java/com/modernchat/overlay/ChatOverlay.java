@@ -119,7 +119,6 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -161,7 +160,8 @@ public class ChatOverlay extends OverlayPanel
     @Getter private final InputKeys keys = new InputKeys();
 
     @Getter private final Map<String, Integer> suggestedOrder = new ConcurrentHashMap<>();
-    @Getter private final List<Tab> tabOrder = new LinkedList<>();
+    // Rendered on the client thread, reordered from AWT mouse and key handlers
+    @Getter private final List<Tab> tabOrder = new CopyOnWriteArrayList<>();
     @Getter private Tab activeTab = null;
     @Getter private final Map<String, Tab> tabsByKey = new ConcurrentHashMap<>();
     @Getter private final Map<ChatMode, String> defaultTabNames = new ConcurrentHashMap<>();
@@ -176,7 +176,7 @@ public class ChatOverlay extends OverlayPanel
 
     @Getter private final Map<String, MessageContainer> messageContainers = new ConcurrentHashMap<>();
     @Getter private final Map<String, MessageContainer> privateContainers = new ConcurrentHashMap<>();
-    @Getter @Nullable private MessageContainer messageContainer = null;
+    @Getter @Nullable private volatile MessageContainer messageContainer = null;
     @Getter @Nullable private MessageContainer allContainer = null;
     @Getter private EnumSet<ChatMode> availableChatModes = EnumSet.noneOf(ChatMode.class);
 
@@ -199,7 +199,7 @@ public class ChatOverlay extends OverlayPanel
     @Getter @Nullable private MessageContainer gameContainer = null;
     @Getter @Nullable private MessageContainer tradeContainer = null;
 
-    @Getter private Rectangle lastViewport = null;
+    @Getter private volatile Rectangle lastViewport = null;
 
     // Debounce for the render() All-tab fallback so a bad state can't warn every frame
     private boolean allTabFallbackAttempted = false;
@@ -1209,14 +1209,15 @@ public class ChatOverlay extends OverlayPanel
             }
         }
 
-        // Remove existing mode tabs to refresh them
+        // Remove only the mode tabs that went away so the active tab, the input focus
+        // and a peek source on a surviving tab are left alone.
         // Skip PRIVATE (handled separately) and PUBLIC (now using ALL_TAB_KEY)
-        availableChatModes.forEach((mode) -> {
-            if (mode == ChatMode.PRIVATE || mode == ChatMode.PUBLIC) return;
+        Set<ChatMode> previousModes = EnumSet.copyOf(availableChatModes);
+        recomputeAvailableModes();
+        previousModes.forEach((mode) -> {
+            if (mode == ChatMode.PRIVATE || mode == ChatMode.PUBLIC || availableChatModes.contains(mode)) return;
             removeTab(mode);
         });
-
-        recomputeAvailableModes();
 
         // Always add "All" tab first (replaces Public, receives all messages)
         if (!tabsByKey.containsKey(ALL_TAB_KEY)) {
@@ -1366,7 +1367,7 @@ public class ChatOverlay extends OverlayPanel
             }
         }
 
-        if (nextTab != null) {
+        if (nextTab != null && tab == activeTab) {
             selectTab(nextTab);
         }
 
@@ -2083,8 +2084,8 @@ public class ChatOverlay extends OverlayPanel
 
     /**
      * Applies the target layer on the client thread (inline when already there). Callers
-     * are AWT focus changes, config changes on the EDT and the render pass itself, and the
-     * layer field is read by the renderer, so the swap must not happen off-thread.
+     * are AWT focus changes and config changes on the EDT, and the layer field is read by
+     * the renderer, so the swap must not happen off-thread.
      */
     public void applyLayer() {
         clientThread.invoke(this::applyLayerNow);
@@ -3162,11 +3163,11 @@ public class ChatOverlay extends OverlayPanel
                 && e.getButton() == MouseEvent.BUTTON1
                 && !isHidden()
                 && !e.isAltDown()
-                && !client.isMenuOpen()
-                && lastViewport != null;
+                && !client.isMenuOpen();
+            final Rectangle viewport = lastViewport;
             if (shouldBlock) {
                 java.awt.Point p = ClientUtil.getMouseCanvasPoint(client, e);
-                shouldBlock = lastViewport.contains(p) && !isPointOccluded(p);
+                shouldBlock = viewport != null && viewport.contains(p) && !isPointOccluded(p);
             }
             if (shouldBlock && !clickThroughNotificationSent) {
                 notificationService.pushHelperNotification(new ChatMessageBuilder()
@@ -3247,7 +3248,8 @@ public class ChatOverlay extends OverlayPanel
         public boolean handleMousePressed(MouseEvent e) {
             if (!isEnabled() || isHidden())
                 return false;
-            if (lastViewport == null)
+            final Rectangle viewport = lastViewport;
+            if (viewport == null)
                 return false;
 
             java.awt.Point p = ClientUtil.getMouseCanvasPoint(client, e);
@@ -3282,7 +3284,7 @@ public class ChatOverlay extends OverlayPanel
             }
 
             // A point covered by an interface above the chat is treated as an outside click
-            if (!lastViewport.contains(p) || occluded) {
+            if (!viewport.contains(p) || occluded) {
                 // Close dropdown if clicking outside
                 if (filterDropdown != null && filterDropdown.isVisible()) {
                     filterDropdown.close();

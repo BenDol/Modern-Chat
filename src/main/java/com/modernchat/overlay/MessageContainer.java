@@ -182,7 +182,8 @@ public class MessageContainer extends Overlay
 
         refreshLayer();
 
-        if (registerMouse) {
+        // Containers shared by several chat modes are started once per mode
+        if (registerMouse && this.mouse == null) {
             this.mouse = new MouseHandler();
             registerMouseListener();
         }
@@ -240,7 +241,8 @@ public class MessageContainer extends Overlay
                 return null; // fully faded; nothing to render
         }
 
-        Rectangle vp = boundsProvider.get();
+        // Not set until ChatOverlay first renders this container
+        Rectangle vp = boundsProvider != null ? boundsProvider.get() : null;
         if (vp == null || vp.width <= 0 || vp.height <= 0)
             return null;
 
