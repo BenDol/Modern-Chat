@@ -9,7 +9,6 @@ import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.WidgetClosed;
 import net.runelite.api.events.WidgetLoaded;
 import net.runelite.api.gameval.InterfaceID;
-import net.runelite.api.widgets.ComponentID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetModalMode;
 import net.runelite.api.widgets.WidgetUtil;
@@ -77,8 +76,8 @@ public class WidgetBucket {
         else if (groupId == InterfaceID.PM_CHAT) {
             pmWidget = null;
         }
-        else if (groupId == WidgetUtil.componentToInterface(ComponentID.RESIZABLE_VIEWPORT_BOTTOM_LINE_CHATBOX_PARENT)
-              || groupId == WidgetUtil.componentToInterface(ComponentID.RESIZABLE_VIEWPORT_CHATBOX_PARENT)) {
+        else if (groupId == WidgetUtil.componentToInterface(InterfaceID.ToplevelPreEoc.CHAT_CONTAINER)
+              || groupId == WidgetUtil.componentToInterface(InterfaceID.ToplevelOsrsStretch.CHAT_CONTAINER)) {
             chatViewportWidget = null;
         }
         else if (groupId == InterfaceID.CHAT_LEFT) {
@@ -110,7 +109,7 @@ public class WidgetBucket {
     }
     public Widget getDialogLeft() {
         if (dialogLeft == null)
-            dialogLeft = client.getWidget(InterfaceID.CHAT_LEFT, 0);
+            dialogLeft = client.getWidget(InterfaceID.ChatLeft.UNIVERSE);
         return dialogLeft;
     }
 
@@ -119,7 +118,7 @@ public class WidgetBucket {
     }
     public Widget getDialogRight() {
         if (dialogRight == null)
-            dialogRight = client.getWidget(InterfaceID.CHAT_RIGHT, 0);
+            dialogRight = client.getWidget(InterfaceID.ChatRight.UNIVERSE);
         return dialogRight;
     }
 
@@ -128,7 +127,7 @@ public class WidgetBucket {
     }
     public Widget getDialogOptions() {
         if (dialogOptions == null)
-            dialogOptions = client.getWidget(InterfaceID.CHATMENU, 0);
+            dialogOptions = client.getWidget(InterfaceID.Chatmenu.UNIVERSE);
         return dialogOptions;
     }
 
@@ -137,7 +136,7 @@ public class WidgetBucket {
     }
     public Widget getPmWidget() {
         if (pmWidget == null)
-            pmWidget = client.getWidget(InterfaceID.PM_CHAT, 0);
+            pmWidget = client.getWidget(InterfaceID.PmChat.CONTAINER);
         return pmWidget;
     }
 
@@ -146,7 +145,7 @@ public class WidgetBucket {
     }
     public Widget getChatParentWidget() {
         if (chatParentWidget == null)
-            chatParentWidget = client.getWidget(ComponentID.CHATBOX_PARENT);
+            chatParentWidget = client.getWidget(InterfaceID.Chatbox.UNIVERSE);
         return chatParentWidget;
     }
 
@@ -155,9 +154,9 @@ public class WidgetBucket {
     }
     public Widget getChatboxViewportWidget() {
         if (chatViewportWidget == null) {
-            chatViewportWidget = client.getWidget(ComponentID.RESIZABLE_VIEWPORT_BOTTOM_LINE_CHATBOX_PARENT);
+            chatViewportWidget = client.getWidget(InterfaceID.ToplevelPreEoc.CHAT_CONTAINER);
             if (chatViewportWidget == null) {
-                chatViewportWidget = client.getWidget(ComponentID.RESIZABLE_VIEWPORT_CHATBOX_PARENT);
+                chatViewportWidget = client.getWidget(InterfaceID.ToplevelOsrsStretch.CHAT_CONTAINER);
             }
         }
         return chatViewportWidget;

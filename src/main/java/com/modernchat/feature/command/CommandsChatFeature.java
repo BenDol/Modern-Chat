@@ -10,9 +10,9 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
-import net.runelite.api.VarClientStr;
 import net.runelite.api.events.VarClientStrChanged;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.eventbus.EventBus;
@@ -143,7 +143,7 @@ public class CommandsChatFeature extends AbstractChatFeature<CommandsChatFeature
 
     @Subscribe
     public void onVarClientStrChanged(VarClientStrChanged e) {
-        if (e.getIndex() != VarClientStr.CHATBOX_TYPED_TEXT)
+        if (e.getIndex() != VarClientID.CHATINPUT)
             return;
 
         if (chatProxy.isHidden())
@@ -153,7 +153,7 @@ public class CommandsChatFeature extends AbstractChatFeature<CommandsChatFeature
             return; // Don't do anything if a system prompt is active
         }
 
-        String raw = client.getVarcStrValue(VarClientStr.CHATBOX_TYPED_TEXT);
+        String raw = client.getVarcStrValue(VarClientID.CHATINPUT);
         handleChatInput(raw);
         lastChatInput = raw;
     }

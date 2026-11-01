@@ -58,7 +58,6 @@ import net.runelite.api.MessageNode;
 import net.runelite.api.Player;
 import net.runelite.api.Point;
 import net.runelite.api.ScriptID;
-import net.runelite.api.VarClientStr;
 import net.runelite.api.clan.ClanID;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.ClientTick;
@@ -69,6 +68,7 @@ import net.runelite.api.events.ScriptPostFired;
 import net.runelite.api.events.VarClientStrChanged;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetSizeMode;
@@ -213,6 +213,8 @@ public class ChatOverlay extends OverlayPanel
     private long lastBlinkMs = 0;
     private boolean caretOn = true;
     private volatile boolean syncingInput = false;
+    // Metrics of the input font from the last render, for caret hit-tests on the AWT mouse thread
+    private volatile FontMetrics inputFontMetrics = null;
 
     // Sticky channel prefix target when no tab exists for the channel; cleared on tab select
     @Nullable private volatile ChatMode inputModeOverride = null;
@@ -505,6 +507,7 @@ public class ChatOverlay extends OverlayPanel
         Font inputFont = font.deriveFont((float) config.getInputFontSize());
         g.setFont(inputFont);
         FontMetrics fm = g.getFontMetrics();
+        inputFontMetrics = fm;
         final int lineH = fm.getAscent() + fm.getDescent() + config.getInputLineSpacing();
 
         final int inputPadX = 8;
@@ -1602,7 +1605,7 @@ public class ChatOverlay extends OverlayPanel
 
     @Subscribe
     public void onVarClientStrChanged(VarClientStrChanged e) {
-        if (e.getIndex() == VarClientStr.CHATBOX_TYPED_TEXT && !syncingInput) {
+        if (e.getIndex() == VarClientID.CHATINPUT && !syncingInput) {
             // keep the legacy chat input in sync, if the text matches it will be ignored
             setInputText(ClientUtil.getChatInputText(client), false);
         }
@@ -3056,7 +3059,7 @@ public class ChatOverlay extends OverlayPanel
         clientThread.invokeLater(() -> {
             String input = getInputText();
             ClientUtil.setChatInputText(client, input);
-            eventBus.post(new VarClientStrChanged(VarClientStr.CHATBOX_TYPED_TEXT));
+            eventBus.post(new VarClientStrChanged(VarClientID.CHATINPUT));
 
             if (!commandMode && !pendingCommandMode && input.trim().startsWith("::")) {
                 pendingCommandMode = true;
@@ -3087,11 +3090,6 @@ public class ChatOverlay extends OverlayPanel
 
             syncingInput = false;
         });
-    }
-
-    private FontMetrics getInputFontMetrics() {
-        Font f = getFont().deriveFont((float) config.getInputFontSize());
-        return Toolkit.getDefaultToolkit().getFontMetrics(f);
     }
 
     private int indexFromMouseX(FontMetrics fm, int mouseX, int inputX, int inputW, int prefixW) {
@@ -3349,7 +3347,7 @@ public class ChatOverlay extends OverlayPanel
                     setInputFocused(true);
 
                     // caret/selection update
-                    FontMetrics fm = getInputFontMetrics();
+                    FontMetrics fm = inputFontMetrics;
                     String prefix = getPlayerPrefix();
                     int prefixW = fm.stringWidth(prefix);
 
@@ -3395,7 +3393,7 @@ public class ChatOverlay extends OverlayPanel
 
             // Selection drag
             if (selectingText && inputFocused) {
-                FontMetrics fm = getInputFontMetrics();
+                FontMetrics fm = inputFontMetrics;
                 String prefix = getPlayerPrefix();
                 int prefixW = fm.stringWidth(prefix);
 
