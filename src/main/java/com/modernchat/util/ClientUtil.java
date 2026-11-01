@@ -1,10 +1,7 @@
 package com.modernchat.util;
 
-import com.modernchat.ModernChatPlugin;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
-import net.runelite.api.GameState;
-import net.runelite.api.IndexedSprite;
 import net.runelite.api.Player;
 import net.runelite.api.ScriptID;
 import net.runelite.api.coords.WorldPoint;
@@ -13,19 +10,10 @@ import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
-import net.runelite.client.ui.JagexColors;
-import net.runelite.client.util.ColorUtil;
 import net.runelite.client.util.Text;
 
-import javax.annotation.Nullable;
-import java.awt.Canvas;
-import java.awt.Color;
-import java.awt.Image;
 import java.awt.Point;
-import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
-import java.awt.image.BufferedImage;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 public class ClientUtil

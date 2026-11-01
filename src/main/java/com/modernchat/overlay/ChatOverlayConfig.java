@@ -3,7 +3,6 @@ package com.modernchat.overlay;
 import com.modernchat.common.ChatMode;
 import com.modernchat.common.FontStyle;
 import com.modernchat.common.InputColorMode;
-import com.modernchat.draw.ChannelFilterType;
 import com.modernchat.draw.Padding;
 
 import javax.annotation.Nullable;

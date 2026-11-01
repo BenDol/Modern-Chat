@@ -1,7 +1,5 @@
 package com.modernchat.event;
 
-import com.modernchat.common.ChatMode;
-import com.modernchat.common.ClanType;
 import lombok.Value;
 
 @Value
