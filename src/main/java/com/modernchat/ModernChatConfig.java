@@ -345,7 +345,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
         keyName = Keys.featureRedesign_RenderBehindInterfaces,
         name = "Render Behind Interfaces",
         description = "Draw the chat behind game interfaces such as the bank, matching the vanilla chatbox behavior",
-        position = 19,
+        position = 21,
         section = modernChatSection
     )
     @Override
@@ -357,7 +357,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
         keyName = Keys.featureRedesign_FrontWhileTyping,
         name = "Front While Typing",
         description = "Temporarily bring the chat back above interfaces while the chat input is focused (only applies when Render Behind Interfaces is enabled)",
-        position = 20,
+        position = 22,
         section = modernChatSection
     )
     @Override

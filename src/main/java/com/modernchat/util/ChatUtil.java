@@ -536,6 +536,20 @@ public class ChatUtil
     }
 
     /** Message types that ChatFilterPlugin considers collapsible (game message types) */
+    private static final Set<ChatMessageType> PLAYER_TYPED_MESSAGETYPES = EnumSet.of(
+        ChatMessageType.PUBLICCHAT,
+        ChatMessageType.MODCHAT,
+        ChatMessageType.PRIVATECHAT,
+        ChatMessageType.PRIVATECHATOUT,
+        ChatMessageType.MODPRIVATECHAT,
+        ChatMessageType.FRIENDSCHAT,
+        ChatMessageType.CLAN_CHAT,
+        ChatMessageType.CLAN_GUEST_CHAT,
+        ChatMessageType.CLAN_GIM_CHAT,
+        ChatMessageType.AUTOTYPER,
+        ChatMessageType.MODAUTOTYPER
+    );
+
     private static final Set<ChatMessageType> COLLAPSIBLE_MESSAGETYPES = EnumSet.of(
         ChatMessageType.ENGINE,
         ChatMessageType.GAMEMESSAGE,
@@ -665,7 +679,10 @@ public class ChatUtil
 
         String message = msg;
         String[] params = msg.split("\\|", 3);
-        if (params.length > 1) {
+        // Players can type '|' themselves; only the game's own "IMG:x|" marks an icon there
+        boolean hasParams = params.length > 1
+            && (!PLAYER_TYPED_MESSAGETYPES.contains(type) || params[0].startsWith("IMG:"));
+        if (hasParams) {
             int icon = ChatUtil.getModImageId(params[0]);
             if (icon != -1) {
                 builder.img(icon);
