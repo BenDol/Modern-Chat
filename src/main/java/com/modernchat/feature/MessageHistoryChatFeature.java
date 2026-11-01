@@ -1,7 +1,7 @@
 package com.modernchat.feature;
 
-import com.google.common.reflect.TypeToken;
 import com.google.gson.Gson;
+import com.google.gson.reflect.TypeToken;
 import com.modernchat.ModernChatConfig;
 import com.modernchat.common.ChatProxy;
 import com.modernchat.event.NavigateHistoryEvent;
@@ -97,7 +97,7 @@ public class MessageHistoryChatFeature extends AbstractChatFeature<MessageHistor
 
         // Enabled mid-session: no LOGGED_IN event will follow to load it
         clientThread.invoke(() -> {
-            if (client.getGameState() == GameState.LOGGED_IN)
+            if (isEnabled() && client.getGameState() == GameState.LOGGED_IN)
                 loadHistory();
         });
     }
@@ -150,7 +150,7 @@ public class MessageHistoryChatFeature extends AbstractChatFeature<MessageHistor
     @Subscribe
     public void onProfileChanged(ProfileChanged e) {
         // When the profile changes, we need to refresh
-        loadHistory();
+        clientThread.invoke(this::loadHistory);
     }
 
     @Subscribe
@@ -277,6 +277,7 @@ public class MessageHistoryChatFeature extends AbstractChatFeature<MessageHistor
         try {
             // Per-account configuration
             String json = configManager.getRSProfileConfiguration(ModernChatConfig.GROUP, ModernChatConfig.HISTORY_KEY);
+            history.clear();
             historyLoaded = client.getGameState() == GameState.LOGGED_IN;
             if (json == null || json.isEmpty()) return;
 

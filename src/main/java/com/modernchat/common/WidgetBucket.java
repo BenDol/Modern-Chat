@@ -39,6 +39,13 @@ public class WidgetBucket {
     private Widget dialogLeft = null;
     private Widget dialogRight = null;
     private Widget dialogOptions = null;
+    private boolean viewportResized = false;
+
+    // Bounds of open modal sub-interfaces (bank, GE, settings, etc.) that draw above
+    // overlays on the UNDER_WIDGETS layer. Written on the client thread, read from the
+    // AWT mouse thread.
+    private volatile List<Rectangle> interfaceOcclusionRects = Collections.emptyList();
+    private int lastOcclusionCycle = -1;
 
     public void startUp() {
         clearCache(); // events missed while stopped may have invalidated these
@@ -160,6 +167,13 @@ public class WidgetBucket {
         chatParentWidget = null;
     }
     public Widget getChatboxViewportWidget() {
+        // A fixed/resizable switch swaps the root interface without relying on our events
+        boolean resized = client.isResized();
+        if (resized != viewportResized) {
+            viewportResized = resized;
+            chatViewportWidget = null;
+        }
+
         if (chatViewportWidget == null) {
             chatViewportWidget = client.getWidget(InterfaceID.ToplevelPreEoc.CHAT_CONTAINER);
             if (chatViewportWidget == null) {
@@ -217,12 +231,6 @@ public class WidgetBucket {
     public boolean isPmWidget(Widget widget) {
         return widget != null && widget == getPmWidget();
     }
-
-    // Bounds of open modal sub-interfaces (bank, GE, settings, etc.) that draw above
-    // overlays on the UNDER_WIDGETS layer. Written on the client thread, read from the
-    // AWT mouse thread.
-    private volatile List<Rectangle> interfaceOcclusionRects = Collections.emptyList();
-    private int lastOcclusionCycle = -1;
 
     /**
      * Refreshes the cached bounds of the modal sub-interfaces currently open in the

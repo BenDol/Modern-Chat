@@ -142,6 +142,10 @@ public class MessageContainer extends Overlay
     // What the cached line wrapping was computed for
     private int wrapWidth = -1;
     private Font wrapFont = null;
+    // Reused by the render pass; the rows themselves live in each line's cache
+    private final List<VisualLine> flattenedRows = new ArrayList<>(64);
+    // Last bounds calculateViewPort was given, before its margin is applied
+    private Rectangle lastRawBounds = null;
 
     // Scrollbar geometry for hit-tests
     protected final Rectangle thumb = new Rectangle(0, 0, 0, 0);
@@ -303,7 +307,8 @@ public class MessageContainer extends Overlay
             final int filterFlags = useFilters ? channelFilterState.getCurrentFlags() : 0;
 
             // Flatten wrapped lines (oldest to newest)
-            final List<VisualLine> all = new ArrayList<>(64);
+            final List<VisualLine> all = flattenedRows;
+            all.clear();
             for (RichLine rl : lines) {
                 if (!isLineVisible(rl, showPm, showNpc, useFilters, filterFlags)) {
                     continue;
@@ -323,7 +328,8 @@ public class MessageContainer extends Overlay
                         for (int i = 0; i < cache.size(); i++)
                             rowAlphas[rowBase + i] = lineAlpha;
                     }
-                    all.addAll(cache);
+                    for (int i = 0; i < cache.size(); i++)
+                        all.add(cache.get(i));
                 }
             }
 
@@ -520,15 +526,16 @@ public class MessageContainer extends Overlay
 
     protected Rectangle calculateViewPort(Rectangle r) {
         if (GeometryUtil.isInvalidChatBounds(r)) {
-            if (lastViewport == null) {
+            if (lastRawBounds == null) {
                 if (GeometryUtil.isInvalidChatBounds(ToggleChatFeature.LAST_CHAT_BOUNDS))
                     return null;
                 r = ToggleChatFeature.LAST_CHAT_BOUNDS;
             } else {
-                r = lastViewport;
+                r = lastRawBounds;
             }
         }
 
+        lastRawBounds = r;
         lastViewport = r;
 
         Margin margin = config.getMargin();
@@ -554,6 +561,7 @@ public class MessageContainer extends Overlay
 
     public void clearChatWidget() {
         lastViewport = null;
+        lastRawBounds = null;
     }
 
     public boolean canShow() {
@@ -1232,17 +1240,31 @@ public class MessageContainer extends Overlay
             start++;
 
         List<TextSegment> merged = new ArrayList<>(segs.size() - start);
+        StringBuilder run = null; // text of the last merged entry while it is being extended
         for (int i = start; i < segs.size(); i++) {
             TextSegment seg = segs.get(i);
             int last = merged.size() - 1;
-            if (last >= 0 && canMergeRuns(merged.get(last), seg))
-                merged.set(last, copyRun(seg, merged.get(last).getText() + seg.getText()));
-            else
+            if (last >= 0 && canMergeRuns(merged.get(last), seg)) {
+                if (run == null)
+                    run = new StringBuilder(merged.get(last).getText());
+                run.append(seg.getText());
+            } else {
+                finishRun(merged, run);
+                run = null;
                 merged.add(seg);
+            }
         }
+        finishRun(merged, run);
 
         segs.clear();
         segs.addAll(merged);
+    }
+
+    private static void finishRun(List<TextSegment> merged, @Nullable StringBuilder run) {
+        if (run != null) {
+            int last = merged.size() - 1;
+            merged.set(last, copyRun(merged.get(last), run.toString()));
+        }
     }
 
     private static boolean isPlainRun(TextSegment seg) {
@@ -1393,9 +1415,18 @@ public class MessageContainer extends Overlay
         final int rowH = lastLineHeight;
         final int visualIndex = relY / rowH;
 
+        // Must skip what render() skips, or rows below a hidden line resolve to the wrong line
+        final boolean showPm = config.isShowPrivateMessages();
+        final boolean showNpc = config.isShowNpcMessages();
+        final boolean useFilters = applyChannelFilters && channelFilterState != null;
+        final int filterFlags = useFilters ? channelFilterState.getCurrentFlags() : 0;
+
         int cm = 0;
         for (RichLine rl : lines)
         {
+            if (!isLineVisible(rl, showPm, showNpc, useFilters, filterFlags))
+                continue;
+
             final List<VisualLine> cache = rl.getLineCache();
             if (cache == null || cache.isEmpty()) continue;
 
@@ -1432,7 +1463,8 @@ public class MessageContainer extends Overlay
     }
 
     public boolean hitAt(Point mouse) {
-        return lastViewport != null && lastViewport.contains(new java.awt.Point(mouse.getX(), mouse.getY()));
+        final Rectangle viewport = lastViewport;
+        return viewport != null && viewport.contains(new java.awt.Point(mouse.getX(), mouse.getY()));
     }
 
     public Color getTextColor() {
@@ -1610,7 +1642,8 @@ public class MessageContainer extends Overlay
 
             java.awt.Point p = ClientUtil.getMouseCanvasPoint(client, e);
 
-            if (lastViewport == null || !lastViewport.contains(p))
+            final Rectangle viewport = lastViewport;
+            if (viewport == null || !viewport.contains(p))
                 return e;
             if (msgViewport.isEmpty() || !msgViewport.contains(p))
                 return e;
@@ -1651,7 +1684,8 @@ public class MessageContainer extends Overlay
 
             java.awt.Point p = ClientUtil.getMouseCanvasPoint(client, e);
 
-            if (lastViewport == null || !lastViewport.contains(p))
+            final Rectangle viewport = lastViewport;
+            if (viewport == null || !viewport.contains(p))
                 return e;
             if (occlusionGate.test(p))
                 return e; // the click belongs to the interface covering this overlay

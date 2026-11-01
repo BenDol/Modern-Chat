@@ -116,14 +116,13 @@ public class ChatColorsService implements ChatService {
      * @return The color to use, or null if unavailable
      */
     public @Nullable Color getColor(Channel channel, boolean isTransparentBackdrop) {
-        if (channel == null || !enabled) {
+        if (channel == null || !enabled)
             return null;
-        }
 
         Color primary = isTransparentBackdrop ? transparentColors.get(channel) : opaqueColors.get(channel);
-        if (primary != null) {
+        if (primary != null)
             return primary;
-        }
+
         return isTransparentBackdrop ? opaqueColors.get(channel) : transparentColors.get(channel);
     }
 

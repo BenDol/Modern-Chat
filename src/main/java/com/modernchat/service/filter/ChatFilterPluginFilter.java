@@ -344,7 +344,8 @@ public class ChatFilterPluginFilter implements MessageFilter, ChatService {
             strippedAccents = stripAccentsIfEnabled(strippedMessage);
         }
 
-        return filtered ? strippedMessage : message;
+        // Tags were unescaped above; a player's escaped tags must not come back as live ones
+        return filtered ? Text.escapeJagex(strippedMessage) : message;
     }
 
     private boolean isNameFiltered(String playerName) {

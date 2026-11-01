@@ -113,11 +113,12 @@ public class PeekChatFeature extends AbstractChatFeature<PeekChatFeatureConfig>
 
 	private final ModernChatConfig mainConfig;
 
-	// Written every tick from onPostClientTick (client thread) and read from shutDown,
-	// which the config-changed path dispatches on the EDT, so they need safe publication
+	// Written every tick from onPostClientTick and read by the restore that shutDown queues,
+	// both on the client thread
 	private volatile boolean pmChildrenHidden = false;
-	// Bit masks of exactly what applySelectivePmHide put into hidden state, so restore only
-	// un-hides those and leaves script-hidden children alone (dynamic child index, op slot)
+	// Bit masks of what applySelectivePmHide recorded for restore (dynamic child index, op
+	// slot). Every child of a hide slot is recorded, including ones a script already hid,
+	// so restore shows them all
 	private volatile int hiddenChildMask;
 	private volatile int hiddenOpMask;
 

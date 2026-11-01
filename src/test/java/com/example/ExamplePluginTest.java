@@ -1,8 +1,8 @@
 package com.example;
 
+import com.modernchat.ModernChatPlugin;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
-import com.modernchat.ModernChatPlugin;
 import net.runelite.client.RuneLite;
 import net.runelite.client.externalplugins.ExternalPluginManager;
 import org.slf4j.LoggerFactory;

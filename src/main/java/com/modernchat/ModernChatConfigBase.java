@@ -858,8 +858,11 @@ public interface ModernChatConfigBase extends
                     JsonPrimitive p = el.getAsJsonPrimitive();
                     if (p.isNumber()) {
                         int ord = (int) Math.round(p.getAsDouble());
-                        E[] values = type.getEnumConstants();
-                        return (ord >= 0 && ord < values.length) ? values[ord] : def;
+                        for (E value : java.util.EnumSet.allOf(type)) {
+                            if (value.ordinal() == ord)
+                                return value;
+                        }
+                        return def;
                     }
                     if (p.isString()) {
                         String s = p.getAsString().trim();

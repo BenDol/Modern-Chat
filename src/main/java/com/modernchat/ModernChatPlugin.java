@@ -607,7 +607,8 @@ public class ModernChatPlugin extends Plugin {
 	}
 
 	private void maybeReanchor(boolean force) {
-		if (!config.general_AnchorPrivateChat()) {
+		// The anchor assumes the resizable layouts, where the PM box spans the canvas
+		if (!config.general_AnchorPrivateChat() || !client.isResized()) {
 			if (pmAnchor != null && !pmAnchor.isReset())
 				resetSplitPmAnchor();
 			return;

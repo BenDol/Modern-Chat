@@ -118,6 +118,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -160,7 +161,7 @@ public class ChatOverlay extends OverlayPanel
     @Getter private final Map<String, Integer> suggestedOrder = new ConcurrentHashMap<>();
     // Rendered on the client thread, reordered from AWT mouse and key handlers
     @Getter private final List<Tab> tabOrder = new CopyOnWriteArrayList<>();
-    @Getter private Tab activeTab = null;
+    @Getter private volatile Tab activeTab = null;
     @Getter private final Map<String, Tab> tabsByKey = new ConcurrentHashMap<>();
     @Getter private final Map<ChatMode, String> defaultTabNames = new ConcurrentHashMap<>();
     private final Rectangle tabsBarBounds = new Rectangle();
@@ -204,7 +205,7 @@ public class ChatOverlay extends OverlayPanel
 
     // Input box state
     private final Rectangle inputBounds = new Rectangle();
-    @Getter private boolean inputFocused = false;
+    @Getter private volatile boolean inputFocused = false;
     private final StringBuilder inputBuf = new StringBuilder();
     private int caret = 0;
     private int inputScrollPx = 0;
@@ -242,7 +243,7 @@ public class ChatOverlay extends OverlayPanel
     private static final int BADGE_THIN_THRESHOLD = 120; // tab content width threshold
 
     @Getter private volatile boolean hidden = false;
-    @Getter private boolean legacyShowing = false;
+    @Getter private volatile boolean legacyShowing = false;
     @Getter private boolean wasHidden = false;
 
     // Shared decider for message containers; runs on the AWT mouse thread
@@ -295,6 +296,8 @@ public class ChatOverlay extends OverlayPanel
     // Report button / session timer
     private final Rectangle reportButtonBounds = new Rectangle();
     @Setter private volatile Instant loginTime = null;
+    private volatile String playerPrefixName = null;
+    private volatile String playerPrefix = "Player: ";
     private long sessionTimerSeconds = -1;
     private String sessionTimerText = "";
 
@@ -1009,11 +1012,11 @@ public class ChatOverlay extends OverlayPanel
                 long m = (elapsed % 3600) / 60;
                 long s = elapsed % 60;
                 if (h > 0)
-                    sessionTimerText = String.format("%d:%02d:%02d", h, m, s);
+                    sessionTimerText = String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s);
                 else if (m > 0)
-                    sessionTimerText = String.format("%d:%02d", m, s);
+                    sessionTimerText = String.format(Locale.ROOT, "%d:%02d", m, s);
                 else
-                    sessionTimerText = String.format("%ds", s);
+                    sessionTimerText = String.format(Locale.ROOT, "%ds", s);
             }
             return sessionTimerText;
         }
@@ -1564,7 +1567,12 @@ public class ChatOverlay extends OverlayPanel
         if (mode != InputColorMode.TEXT && mode != InputColorMode.BOTH)
             return config.getInputTextColor();
 
-        Color textColor = messageContainer != null ? messageContainer.getTextColor() : null;
+        // Same routing indicator as the prefix: show the channel the text will go to
+        final MessageContainer container = messageContainer;
+        final ChatMode override = getActiveInputModeOverride();
+        Color textColor = null;
+        if (container != null)
+            textColor = override != null ? container.getTextColor(override) : container.getTextColor();
         return textColor != null ? textColor : config.getInputTextColor();
     }
 
@@ -1696,7 +1704,7 @@ public class ChatOverlay extends OverlayPanel
             rootMenu.createMenuEntry(1)
                 .setOption("Copy line")
                 .setType(MenuAction.RUNELITE)
-                .onClick(me -> copyToClipboard(rowText));
+                .onClick(me -> copyToClipboardIfFree(rowText));
 
             // Only broadcast-capable lines can be combat achievement messages;
             // player-typed text (public/private/clan chat) must not trigger the entry
@@ -1993,6 +2001,17 @@ public class ChatOverlay extends OverlayPanel
     }
 
     private String getPlayerPrefix() {
+        final String namePrefix = getNamePrefix();
+
+        // Surface a sticky channel override that has no tab to reflect it
+        ChatMode override = getActiveInputModeOverride();
+        if (override != null)
+            return "[" + defaultTabNames.getOrDefault(override, override.name()) + "] " + namePrefix;
+
+        return namePrefix;
+    }
+
+    private String getNamePrefix() {
         // RSN Hider rewrites the legacy input widget but skips it while hidden,
         // so mirror its custom name here to avoid leaking the real name
         String customRsnPrefix = rsnHiderService.getCustomRsnPrefix();
@@ -2005,14 +2024,17 @@ public class ChatOverlay extends OverlayPanel
             return "Player: ";
 
         Player lp = client.getLocalPlayer();
-        String name = lp != null && lp.getName() != null ? Text.removeTags(lp.getName()) : "Player";
+        final String rawName = lp != null ? lp.getName() : null;
+        if (rawName == null)
+            return "Player: ";
 
-        // Surface a sticky channel override that has no tab to reflect it
-        ChatMode override = getActiveInputModeOverride();
-        if (override != null)
-            return "[" + defaultTabNames.getOrDefault(override, override.name()) + "] " + name + ": ";
-
-        return name + ": ";
+        // Drawn every frame; stripping tags is a regex pass. The prefix is written first
+        // so a thread that sees the new name also sees its prefix
+        if (!rawName.equals(playerPrefixName)) {
+            playerPrefix = Text.removeTags(rawName) + ": ";
+            playerPrefixName = rawName;
+        }
+        return playerPrefix;
     }
 
     public void setHidden(boolean hidden) {
@@ -2693,6 +2715,15 @@ public class ChatOverlay extends OverlayPanel
             .setContents(new StringSelection(s == null ? "" : s), null);
     }
 
+    /** Another application can hold the clipboard; that must not abort a key or menu handler. */
+    private void copyToClipboardIfFree(String s) {
+        try {
+            copyToClipboard(s);
+        } catch (IllegalStateException e) {
+            log.debug("Clipboard is busy", e);
+        }
+    }
+
     /**
      * Opening a browser is not allowed on the Plugin Hub (LinkBrowser is a restricted
      * API), so links are copied to the clipboard for the player to paste themselves.
@@ -2809,9 +2840,6 @@ public class ChatOverlay extends OverlayPanel
 
         client.refreshChat();
 
-        if (messageContainer != null)
-            messageContainer.dirty();
-
         eventBus.post(new ChatResizedEvent(width, height));
 
         if (sizeChanged)
@@ -2846,9 +2874,6 @@ public class ChatOverlay extends OverlayPanel
         }
 
         client.refreshChat();
-
-        if (messageContainer != null)
-            messageContainer.dirty();
 
         lastViewport = null;
 
@@ -3235,9 +3260,10 @@ public class ChatOverlay extends OverlayPanel
             }
 
             // Warn once if scrolling is disabled but user tries to scroll in message area
+            final Rectangle scrollViewport = lastViewport;
             if (!config.getMessageContainerConfig().isScrollable()
-                    && lastViewport != null
-                    && lastViewport.contains(p)
+                    && scrollViewport != null
+                    && scrollViewport.contains(p)
                     && !scrollDisabledNotificationSent) {
                 notificationService.pushHelperNotification(new ChatMessageBuilder()
                     .append("Scrolling is disabled because ")
@@ -3686,7 +3712,7 @@ public class ChatOverlay extends OverlayPanel
                     if (inputFocused) {
                         if (ctrl && hasSelection()){
                             int lo = Math.min(selStart, selEnd), hi = Math.max(selStart, selEnd);
-                            copyToClipboard(inputBuf.substring(lo, hi));
+                            copyToClipboardIfFree(inputBuf.substring(lo, hi));
                         }
                         e.consume();
                     }
@@ -3696,7 +3722,7 @@ public class ChatOverlay extends OverlayPanel
                     if (inputFocused) {
                         if (ctrl && hasSelection()) {
                             int lo = Math.min(selStart, selEnd), hi = Math.max(selStart, selEnd);
-                            copyToClipboard(inputBuf.substring(lo, hi));
+                            copyToClipboardIfFree(inputBuf.substring(lo, hi));
                             deleteSelection();
                             syncChatInputLater();
                         }
@@ -3712,15 +3738,8 @@ public class ChatOverlay extends OverlayPanel
                             PASTE_WARNING_SHOWN = true;
                         }
                     }
-                    /*if (inputFocused && ctrl) {
-                        Optional<String> clipboardText = ChatUtil.getClipboardText();
-                        if (clipboardText.isPresent()) {
-                            String text = clipboardText.get();
-                            insertTextAtCaret(text);
-                            e.consume();
-                            syncChatInputLater();
-                        }
-                    }*/
+                    if (inputFocused)
+                        e.consume(); // same as the default case: the game must not see it
                     break;
                 }
                 default: {

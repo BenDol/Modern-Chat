@@ -31,17 +31,12 @@ import net.runelite.client.util.Text;
 
 import javax.annotation.Nullable;
 import java.awt.Color;
-import java.awt.Toolkit;
-import java.awt.datatransfer.Clipboard;
-import java.awt.datatransfer.DataFlavor;
-import java.awt.datatransfer.Transferable;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
@@ -343,19 +338,6 @@ public class ChatUtil
         return name;
     }
 
-    public static Optional<String> getClipboardText() {
-        try {
-            Clipboard cb = Toolkit.getDefaultToolkit().getSystemClipboard();
-            Transferable t = cb.getContents(null);
-            if (t != null && t.isDataFlavorSupported(DataFlavor.stringFlavor)) {
-                return Optional.of((String) t.getTransferData(DataFlavor.stringFlavor));
-            }
-        } catch (Exception ex) {
-            // UnsupportedFlavorException | IOException | IllegalStateException (clipboard busy)
-        }
-        return Optional.empty();
-    }
-
     public static boolean isClanMessage(ChatMessageType type) {
         return type == ChatMessageType.CLAN_CHAT
             || type == ChatMessageType.CLAN_MESSAGE
@@ -535,7 +517,7 @@ public class ChatUtil
         return m.find() ? m.group() : null;
     }
 
-    /** Message types that ChatFilterPlugin considers collapsible (game message types) */
+    /** Message types whose text a player typed, as opposed to the game composing it */
     private static final Set<ChatMessageType> PLAYER_TYPED_MESSAGETYPES = EnumSet.of(
         ChatMessageType.PUBLICCHAT,
         ChatMessageType.MODCHAT,
@@ -550,6 +532,14 @@ public class ChatUtil
         ChatMessageType.MODAUTOTYPER
     );
 
+    /** Player-typed types the game may prefix with a mod icon ("IMG:x|message") */
+    private static final Set<ChatMessageType> MOD_MESSAGETYPES = EnumSet.of(
+        ChatMessageType.MODCHAT,
+        ChatMessageType.MODPRIVATECHAT,
+        ChatMessageType.MODAUTOTYPER
+    );
+
+    /** Message types that ChatFilterPlugin considers collapsible (game message types) */
     private static final Set<ChatMessageType> COLLAPSIBLE_MESSAGETYPES = EnumSet.of(
         ChatMessageType.ENGINE,
         ChatMessageType.GAMEMESSAGE,
@@ -679,9 +669,10 @@ public class ChatUtil
 
         String message = msg;
         String[] params = msg.split("\\|", 3);
-        // Players can type '|' themselves; only the game's own "IMG:x|" marks an icon there
-        boolean hasParams = params.length > 1
-            && (!PLAYER_TYPED_MESSAGETYPES.contains(type) || params[0].startsWith("IMG:"));
+        // Players can type '|' themselves, so in their messages it only separates params
+        // for the game's own "IMG:x|" on mod messages; anyone else could fake a mod icon
+        boolean hasParams = params.length > 1 && (!PLAYER_TYPED_MESSAGETYPES.contains(type)
+            || (MOD_MESSAGETYPES.contains(type) && params[0].startsWith("IMG:")));
         if (hasParams) {
             int icon = ChatUtil.getModImageId(params[0]);
             if (icon != -1) {

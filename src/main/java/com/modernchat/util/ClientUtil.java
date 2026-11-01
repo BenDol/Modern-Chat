@@ -49,7 +49,7 @@ public class ClientUtil
      * MUST be on client thread.
      */
     public static boolean isSystemTextEntryActive(Client client) {
-        // INPUT_TYPE is a VarClient int id, so it must be read as a varc int.
+        // MESLAYERMODE is a VarClient int id, so it must be read as a varc int.
         // Varc access can still fail very early in the client lifecycle
         // (pre-login); treat any failure as "no system text entry active" -
         // the widget fallbacks below are naturally safe since getWidget
@@ -180,7 +180,7 @@ public class ClientUtil
             try {
                 client.setVarcStrValue(VarClientID.FRIENDTOMESSAGE, "");
             } catch (Throwable ex) {
-                // Some client builds may not have this VarClientStr; safe to ignore
+                // Some client builds may not have this VarClientID; safe to ignore
             }
 
             try {
@@ -243,7 +243,6 @@ public class ClientUtil
         final String v = value == null ? "" : value;
         try {
             client.setVarcStrValue(VarClientID.CHATINPUT, v);
-            client.setVarcStrValue(VarClientID.CHATINPUT, v);
             client.runScript(ScriptID.CHAT_TEXT_INPUT_REBUILD, "");
         } catch (Throwable ex) {
             log.debug("setChatInputText failed", ex);
@@ -252,7 +251,7 @@ public class ClientUtil
 
     public static boolean isChatInputEditable(Client client) {
         try {
-            // INPUT_TYPE is a VarClient int id, so it must be read as a varc int
+            // MESLAYERMODE is a VarClient int id, so it must be read as a varc int
             if (client.getVarcIntValue(VarClientID.MESLAYERMODE) != 0)
                 return false;
         } catch (Throwable ignored) {

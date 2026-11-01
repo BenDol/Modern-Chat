@@ -1,5 +1,6 @@
 package com.modernchat.service;
 
+import com.modernchat.util.ConfigUtil;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
@@ -68,9 +69,8 @@ public class RsnHiderService implements ChatService {
 
     @Subscribe
     public void onConfigChanged(ConfigChanged e) {
-        if (RSNHIDER_GROUP.equals(e.getGroup())) {
+        if (RSNHIDER_GROUP.equals(e.getGroup()))
             refreshConfig();
-        }
     }
 
     @Subscribe
@@ -102,7 +102,7 @@ public class RsnHiderService implements ChatService {
     }
 
     private void refreshConfig() {
-        String value = configManager.getConfiguration(RSNHIDER_GROUP, CUSTOM_RSN_KEY);
+        String value = ConfigUtil.getString(configManager, RSNHIDER_GROUP, CUSTOM_RSN_KEY, null);
         // RSN Hider only treats the exact empty string as "unset" (random name mode).
         // Cache the ready-made prefix so callers avoid rebuilding it every frame.
         customRsnPrefix = value != null && !value.isEmpty() ? value + ": " : null;

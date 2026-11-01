@@ -3,7 +3,6 @@ package com.modernchat.service;
 import com.modernchat.common.ChatMessageBuilder;
 import com.modernchat.common.NotificationService;
 import com.modernchat.util.FilepathUtil;
-import lombok.Getter;
 import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.config.ConfigManager;
@@ -16,7 +15,10 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.regex.Pattern;
@@ -43,6 +45,7 @@ public class SpamFilterService implements ChatService
     // Plain state key (not a ModernChatConfigBase.Field) so profiles never export it
     private static final String IMPORT_NOTICE_SHOWN_KEY = "spamFilterImportNoticeShown";
     // Runs on every incoming message, for both the spam and the ham list
+    private static final String BYTE_ORDER_MARK = "\uFEFF";
     private static final Pattern SCORE_SUFFIX = Pattern.compile("\\s*\\([0-9.]+\\)$");
 
     @Inject private ConfigManager configManager;
@@ -58,10 +61,49 @@ public class SpamFilterService implements ChatService
     private volatile Filepath hamCorpusFile;
 
     // Read from the client thread, modified from the client thread and the EDT (import)
-    @Getter
-    private final List<String> spamCorpus = new CopyOnWriteArrayList<>();
-    @Getter
-    private final List<String> hamCorpus = new CopyOnWriteArrayList<>();
+    private final Corpus spam = new Corpus();
+    private final Corpus ham = new Corpus();
+
+    /** Entries in insertion order, with the constant-time lookup every chat message needs. */
+    private static final class Corpus
+    {
+        private final List<String> entries = new CopyOnWriteArrayList<>();
+        private final Set<String> index = ConcurrentHashMap.newKeySet();
+
+        boolean contains(String entry) {
+            return index.contains(entry);
+        }
+
+        boolean add(String entry) {
+            if (!index.add(entry))
+                return false;
+            entries.add(entry);
+            return true;
+        }
+
+        boolean remove(String entry) {
+            if (!index.remove(entry))
+                return false;
+            entries.remove(entry);
+            return true;
+        }
+
+        void clear() {
+            index.clear();
+            entries.clear();
+        }
+
+        /** Adds in one list copy, however long the import is. Returns how many were new. */
+        int addAll(List<String> added) {
+            List<String> fresh = new ArrayList<>(added.size());
+            for (String entry : added) {
+                if (index.add(entry))
+                    fresh.add(entry);
+            }
+            entries.addAll(fresh);
+            return fresh.size();
+        }
+    }
 
     /**
      * Outcome of {@link #importCorpus(Filepath)}. The found flags say whether each
@@ -91,7 +133,7 @@ public class SpamFilterService implements ChatService
         markImportNoticeShown();
 
         // nothing to tell if we can't save, or the player already has a list here
-        if (spamCorpusFile == null || !spamCorpus.isEmpty() || !hamCorpus.isEmpty())
+        if (spamCorpusFile == null || !spam.entries.isEmpty() || !ham.entries.isEmpty())
             return;
 
         notificationService.pushChatMessage(new ChatMessageBuilder()
@@ -111,8 +153,8 @@ public class SpamFilterService implements ChatService
 
     @Override
     public void startUp() {
-        spamCorpus.clear();
-        hamCorpus.clear();
+        spam.clear();
+        ham.clear();
 
         Filepath dir = dataDir;
         if (dir == null) {
@@ -124,10 +166,10 @@ public class SpamFilterService implements ChatService
             spamCorpusFile = dir.joinSegment(SPAM_CORPUS_FILE);
             hamCorpusFile = dir.joinSegment(HAM_CORPUS_FILE);
             ensureDir(dir);
-            spamCorpus.addAll(readCorpus(spamCorpusFile));
-            hamCorpus.addAll(readCorpus(hamCorpusFile));
+            spam.addAll(readCorpus(spamCorpusFile));
+            ham.addAll(readCorpus(hamCorpusFile));
             log.debug("SpamFilterService started - loaded {} spam entries, {} ham entries",
-                spamCorpus.size(), hamCorpus.size());
+                spam.entries.size(), ham.entries.size());
         } catch (IOException | IllegalArgumentException e) {
             // Saving now would replace the player's lists with whatever got loaded
             spamCorpusFile = null;
@@ -152,7 +194,7 @@ public class SpamFilterService implements ChatService
         }
 
         String cleanMessage = cleanMessage(message);
-        appendToCorpus(cleanMessage, spamCorpus, spamCorpusFile);
+        appendToCorpus(cleanMessage, spam, spamCorpusFile);
         log.debug("Marked as spam: {}", cleanMessage);
     }
 
@@ -167,7 +209,7 @@ public class SpamFilterService implements ChatService
         }
 
         String cleanMessage = cleanMessage(message);
-        appendToCorpus(cleanMessage, hamCorpus, hamCorpusFile);
+        appendToCorpus(cleanMessage, ham, hamCorpusFile);
         log.debug("Marked as ham: {}", cleanMessage);
     }
 
@@ -182,7 +224,7 @@ public class SpamFilterService implements ChatService
             return false;
         }
         String cleanMessage = cleanMessage(message);
-        return spamCorpus.contains(cleanMessage);
+        return spam.contains(cleanMessage);
     }
 
     /**
@@ -196,7 +238,7 @@ public class SpamFilterService implements ChatService
             return false;
         }
         String cleanMessage = cleanMessage(message);
-        return hamCorpus.contains(cleanMessage);
+        return ham.contains(cleanMessage);
     }
 
     /**
@@ -210,9 +252,9 @@ public class SpamFilterService implements ChatService
             return false;
         }
         String cleanMessage = cleanMessage(message);
-        boolean removed = spamCorpus.remove(cleanMessage);
+        boolean removed = spam.remove(cleanMessage);
         if (removed) {
-            saveCorpusLater(spamCorpusFile, spamCorpus);
+            saveCorpusLater(spamCorpusFile, spam);
             log.debug("Removed from spam corpus: {}", cleanMessage);
         }
         return removed;
@@ -229,9 +271,9 @@ public class SpamFilterService implements ChatService
             return false;
         }
         String cleanMessage = cleanMessage(message);
-        boolean removed = hamCorpus.remove(cleanMessage);
+        boolean removed = ham.remove(cleanMessage);
         if (removed) {
-            saveCorpusLater(hamCorpusFile, hamCorpus);
+            saveCorpusLater(hamCorpusFile, ham);
             log.debug("Removed from ham corpus: {}", cleanMessage);
         }
         return removed;
@@ -243,7 +285,7 @@ public class SpamFilterService implements ChatService
      * @return unmodifiable list of spam messages
      */
     public List<String> getSpamCorpusView() {
-        return Collections.unmodifiableList(spamCorpus);
+        return Collections.unmodifiableList(spam.entries);
     }
 
     /**
@@ -252,15 +294,23 @@ public class SpamFilterService implements ChatService
      * @return unmodifiable list of ham messages
      */
     public List<String> getHamCorpusView() {
-        return Collections.unmodifiableList(hamCorpus);
+        return Collections.unmodifiableList(ham.entries);
+    }
+
+    public List<String> getSpamCorpus() {
+        return spam.entries;
+    }
+
+    public List<String> getHamCorpus() {
+        return ham.entries;
     }
 
     /**
      * Clear all entries from the spam corpus.
      */
     public synchronized void clearSpamCorpus() {
-        spamCorpus.clear();
-        saveCorpusLater(spamCorpusFile, spamCorpus);
+        spam.clear();
+        saveCorpusLater(spamCorpusFile, spam);
         log.debug("Cleared spam corpus");
     }
 
@@ -268,8 +318,8 @@ public class SpamFilterService implements ChatService
      * Clear all entries from the ham corpus.
      */
     public synchronized void clearHamCorpus() {
-        hamCorpus.clear();
-        saveCorpusLater(hamCorpusFile, hamCorpus);
+        ham.clear();
+        saveCorpusLater(hamCorpusFile, ham);
         log.debug("Cleared ham corpus");
     }
 
@@ -298,17 +348,17 @@ public class SpamFilterService implements ChatService
         int spamAdded;
         int hamAdded;
         synchronized (this) {
-            spamAdded = mergeInto(spamEntries, spamCorpus);
-            hamAdded = mergeInto(hamEntries, hamCorpus);
+            spamAdded = spam.addAll(spamEntries);
+            hamAdded = ham.addAll(hamEntries);
         }
 
-        // written outside the lock for the same reason, and before returning so the
-        // result shown to the player reflects what is on disk
+        // written outside the lock for the same reason, and before returning so a failed
+        // save reaches the player instead of a result the disk does not match
         if (spamAdded > 0) {
-            saveCorpus(spamCorpusFile, spamCorpus);
+            writeCorpus(spamCorpusFile, spam.entries);
         }
         if (hamAdded > 0) {
-            saveCorpus(hamCorpusFile, hamCorpus);
+            writeCorpus(hamCorpusFile, ham.entries);
         }
 
         log.debug("Imported {} spam and {} ham entries from {}", spamAdded, hamAdded, sourceDir);
@@ -323,66 +373,61 @@ public class SpamFilterService implements ChatService
         return SCORE_SUFFIX.matcher(message).replaceAll("").trim();
     }
 
-    private synchronized void appendToCorpus(String message, List<String> corpus, Filepath corpusFile) {
-        if (corpus.contains(message)) {
-            return; // Already in corpus
-        }
-
-        corpus.add(message);
-        saveCorpusLater(corpusFile, corpus);
-    }
-
-    private static int mergeInto(List<String> entries, List<String> corpus) {
-        int added = 0;
-        for (String entry : entries) {
-            if (!corpus.contains(entry)) {
-                corpus.add(entry);
-                added++;
-            }
-        }
-        return added;
+    private synchronized void appendToCorpus(String message, Corpus corpus, Filepath corpusFile) {
+        if (corpus.add(message))
+            saveCorpusLater(corpusFile, corpus);
     }
 
     private static List<String> readCorpus(Filepath file) throws IOException {
-        List<String> entries = new ArrayList<>();
+        Set<String> entries = new LinkedHashSet<>();
         if (!file.exists()) {
-            return entries;
+            return new ArrayList<>();
         }
 
         try (BufferedReader br = file.openBufferedReader()) {
             String line;
+            boolean first = true;
             while ((line = br.readLine()) != null) {
+                // Editors on Windows may save a byte order mark, which trim() keeps
+                if (first && line.startsWith(BYTE_ORDER_MARK))
+                    line = line.substring(BYTE_ORDER_MARK.length());
+                first = false;
+
                 String trimmed = line.trim();
-                if (!trimmed.isEmpty() && !entries.contains(trimmed)) {
+                if (!trimmed.isEmpty()) {
                     entries.add(trimmed);
                 }
             }
         }
-        return entries;
+        return new ArrayList<>(entries);
     }
 
     /** Marking runs from menu clicks on the client thread, which must never touch the disk. */
-    private void saveCorpusLater(Filepath file, List<String> corpus) {
-        executor.execute(() -> saveCorpus(file, corpus));
+    private void saveCorpusLater(Filepath file, Corpus corpus) {
+        // Copied now: a plugin restart clears the live list before this save runs
+        final List<String> snapshot = new ArrayList<>(corpus.entries);
+        executor.execute(() -> {
+            try {
+                writeCorpus(file, snapshot);
+            } catch (IOException e) {
+                log.error("Failed to save corpus file: {}", file, e);
+            }
+        });
     }
 
-    private void saveCorpus(Filepath file, List<String> corpus) {
+    private void writeCorpus(Filepath file, List<String> entries) throws IOException {
         if (file == null) {
             return; // data folder unavailable, keep the in-memory list only
         }
 
-        synchronized (saveLock) {
-            StringBuilder sb = new StringBuilder();
-            for (String line : corpus) {
-                sb.append(line).append('\n');
-            }
+        StringBuilder sb = new StringBuilder();
+        for (String line : entries) {
+            sb.append(line).append('\n');
+        }
 
-            try {
-                ensureDir(file.getParent());
-                FilepathUtil.writeAtomic(file, sb.toString());
-            } catch (IOException e) {
-                log.error("Failed to save corpus file: {}", file, e);
-            }
+        synchronized (saveLock) {
+            ensureDir(file.getParent());
+            FilepathUtil.writeAtomic(file, sb.toString());
         }
     }
 

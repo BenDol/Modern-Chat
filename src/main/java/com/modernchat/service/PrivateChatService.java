@@ -199,7 +199,7 @@ public class PrivateChatService implements ChatService, KeyListener {
             .append(Color.RED, String.format(Locale.ROOT, "%.1f", lockDelay / 1000.0))
             .append(Color.RED, " seconds");
 
-        if (lockDelay < 10000) {
+        if (lockDelay < 10000 && !StringUtil.isNullOrEmpty(lastPmTarget)) {
             messageBuilder.append(" (reopening chat momentarily)");
             reopenPmAtMs = System.currentTimeMillis() + lockDelay;
             reopenPmTarget = lastPmTarget;

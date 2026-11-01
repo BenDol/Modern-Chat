@@ -534,7 +534,8 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
                     overlay.hideLegacyChat(false);
                 }
                 // Other plugins (e.g. Chat Commands) edit MessageNodes and then call
-                // refreshChat(), which rebuilds the chatbox - re-read our tracked lines
+                // refreshChat(); when that does rebuild the chatbox, re-read our tracked
+                // lines now rather than waiting for the game tick sweep
                 overlay.refreshTrackedLines();
             });
         }
