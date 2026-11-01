@@ -6,11 +6,13 @@ import com.modernchat.util.MathUtil;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.audio.AudioPlayer;
 
+import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.Map;
+import java.util.concurrent.ScheduledExecutorService;
 
 import static java.util.Map.entry;
 
@@ -20,7 +22,9 @@ public class SoundService implements ChatService
 {
     private static final String BASE_PATH = "/com/modernchat/sounds/";
 
-    private Map<Sfx, LazyLoad<byte[]>> defaultSounds = null;
+    @Inject private ScheduledExecutorService executor;
+
+    private volatile Map<Sfx, LazyLoad<byte[]>> defaultSounds = null;
 
     @Override
     public void startUp() {
@@ -41,17 +45,20 @@ public class SoundService implements ChatService
         if (player == null)
             return;
 
-        byte[] data = getSoundBytes(sfx);
-        if (data == null || data.length == 0) {
-            log.debug("No audio data for SFX {}", sfx);
-            return;
-        }
-        float volume = MathUtil.clamp01(volumePercent / 100f);
-        try {
-            player.play(new ByteArrayInputStream(data), volume);
-        } catch (Throwable t) {
-            log.debug("Failed to play SFX {}: {}", sfx, t.toString());
-        }
+        // Opening an audio line can stall, and this is reached from the client thread
+        executor.execute(() -> {
+            try {
+                byte[] data = getSoundBytes(sfx);
+                if (data == null || data.length == 0) {
+                    log.debug("No audio data for SFX {}", sfx);
+                    return;
+                }
+                float volume = MathUtil.clamp01(volumePercent / 100f);
+                player.play(new ByteArrayInputStream(data), volume);
+            } catch (Throwable t) {
+                log.debug("Failed to play SFX {}: {}", sfx, t.toString());
+            }
+        });
     }
 
     private LazyLoad<byte[]> lazyLoadBytes(String resourcePath) {

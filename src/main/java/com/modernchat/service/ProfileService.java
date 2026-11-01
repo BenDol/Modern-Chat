@@ -7,6 +7,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.modernchat.ModernChatConfig;
 import com.modernchat.ModernChatConfigBase;
+import com.modernchat.util.FilepathUtil;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.config.ConfigManager;
@@ -32,7 +33,6 @@ import java.awt.FlowLayout;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
-import java.nio.file.StandardOpenOption;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -243,12 +243,7 @@ public class ProfileService implements ChatService
 
         JsonObject root = buildJsonFromConfig(cfg);
         var gsonPretty = gson.newBuilder().setPrettyPrinting().create();
-        try (var w = out.openBufferedWriter(
-            StandardOpenOption.CREATE, failIfExists ? StandardOpenOption.CREATE_NEW : StandardOpenOption.TRUNCATE_EXISTING,
-            StandardOpenOption.WRITE))
-        {
-            gsonPretty.toJson(root, w);
-        }
+        FilepathUtil.writeAtomic(out, gsonPretty.toJson(root));
     }
 
     /**

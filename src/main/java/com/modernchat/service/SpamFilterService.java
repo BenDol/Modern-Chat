@@ -2,6 +2,7 @@ package com.modernchat.service;
 
 import com.modernchat.common.ChatMessageBuilder;
 import com.modernchat.common.NotificationService;
+import com.modernchat.util.FilepathUtil;
 import lombok.Getter;
 import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
@@ -13,13 +14,11 @@ import javax.inject.Singleton;
 import java.awt.Color;
 import java.io.BufferedReader;
 import java.io.IOException;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ScheduledExecutorService;
 
 import static com.modernchat.ModernChatConfigBase.GROUP;
 
@@ -45,6 +44,10 @@ public class SpamFilterService implements ChatService
 
     @Inject private ConfigManager configManager;
     @Inject private NotificationService notificationService;
+    @Inject private ScheduledExecutorService executor;
+
+    // Serialises corpus writes without blocking the client thread on list updates
+    private final Object saveLock = new Object();
 
     /** Set by the plugin from its plugin directory before startUp. */
     private volatile Filepath dataDir;
@@ -123,7 +126,10 @@ public class SpamFilterService implements ChatService
             log.debug("SpamFilterService started - loaded {} spam entries, {} ham entries",
                 spamCorpus.size(), hamCorpus.size());
         } catch (IOException | IllegalArgumentException e) {
-            log.error("Failed to initialize spam filter service", e);
+            // Saving now would replace the player's lists with whatever got loaded
+            spamCorpusFile = null;
+            hamCorpusFile = null;
+            log.error("Failed to initialize spam filter service, marked messages will not be saved", e);
         }
     }
 
@@ -203,7 +209,7 @@ public class SpamFilterService implements ChatService
         String cleanMessage = cleanMessage(message);
         boolean removed = spamCorpus.remove(cleanMessage);
         if (removed) {
-            saveCorpus(spamCorpusFile, spamCorpus);
+            saveCorpusLater(spamCorpusFile, spamCorpus);
             log.debug("Removed from spam corpus: {}", cleanMessage);
         }
         return removed;
@@ -222,7 +228,7 @@ public class SpamFilterService implements ChatService
         String cleanMessage = cleanMessage(message);
         boolean removed = hamCorpus.remove(cleanMessage);
         if (removed) {
-            saveCorpus(hamCorpusFile, hamCorpus);
+            saveCorpusLater(hamCorpusFile, hamCorpus);
             log.debug("Removed from ham corpus: {}", cleanMessage);
         }
         return removed;
@@ -251,7 +257,7 @@ public class SpamFilterService implements ChatService
      */
     public synchronized void clearSpamCorpus() {
         spamCorpus.clear();
-        saveCorpus(spamCorpusFile, spamCorpus);
+        saveCorpusLater(spamCorpusFile, spamCorpus);
         log.debug("Cleared spam corpus");
     }
 
@@ -260,7 +266,7 @@ public class SpamFilterService implements ChatService
      */
     public synchronized void clearHamCorpus() {
         hamCorpus.clear();
-        saveCorpus(hamCorpusFile, hamCorpus);
+        saveCorpusLater(hamCorpusFile, hamCorpus);
         log.debug("Cleared ham corpus");
     }
 
@@ -291,12 +297,15 @@ public class SpamFilterService implements ChatService
         synchronized (this) {
             spamAdded = mergeInto(spamEntries, spamCorpus);
             hamAdded = mergeInto(hamEntries, hamCorpus);
-            if (spamAdded > 0) {
-                saveCorpus(spamCorpusFile, spamCorpus);
-            }
-            if (hamAdded > 0) {
-                saveCorpus(hamCorpusFile, hamCorpus);
-            }
+        }
+
+        // written outside the lock for the same reason, and before returning so the
+        // result shown to the player reflects what is on disk
+        if (spamAdded > 0) {
+            saveCorpus(spamCorpusFile, spamCorpus);
+        }
+        if (hamAdded > 0) {
+            saveCorpus(hamCorpusFile, hamCorpus);
         }
 
         log.debug("Imported {} spam and {} ham entries from {}", spamAdded, hamAdded, sourceDir);
@@ -317,7 +326,7 @@ public class SpamFilterService implements ChatService
         }
 
         corpus.add(message);
-        saveCorpus(corpusFile, corpus);
+        saveCorpusLater(corpusFile, corpus);
     }
 
     private static int mergeInto(List<String> entries, List<String> corpus) {
@@ -349,39 +358,27 @@ public class SpamFilterService implements ChatService
         return entries;
     }
 
+    /** Marking runs from menu clicks on the client thread, which must never touch the disk. */
+    private void saveCorpusLater(Filepath file, List<String> corpus) {
+        executor.execute(() -> saveCorpus(file, corpus));
+    }
+
     private void saveCorpus(Filepath file, List<String> corpus) {
         if (file == null) {
             return; // data folder unavailable, keep the in-memory list only
         }
 
-        StringBuilder sb = new StringBuilder();
-        for (String line : corpus) {
-            sb.append(line).append('\n');
-        }
-
-        Filepath tmp = null;
-        try {
-            Filepath dir = file.getParent();
-            ensureDir(dir);
-            // write a sibling temp file and swap it in, so a crash mid-write
-            // can never leave the player's list empty or half written
-            tmp = dir.createTempFile(file.getFileName() + ".", ".tmp");
-            tmp.write(sb.toString(), StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
-            try {
-                tmp.moveTo(file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException e) {
-                tmp.moveTo(file, StandardCopyOption.REPLACE_EXISTING);
+        synchronized (saveLock) {
+            StringBuilder sb = new StringBuilder();
+            for (String line : corpus) {
+                sb.append(line).append('\n');
             }
-            tmp = null;
-        } catch (IOException e) {
-            log.error("Failed to save corpus file: {}", file, e);
-        } finally {
-            if (tmp != null) {
-                try {
-                    tmp.deleteIfExists();
-                } catch (IOException e) {
-                    log.debug("Failed to delete temp corpus file: {}", tmp, e);
-                }
+
+            try {
+                ensureDir(file.getParent());
+                FilepathUtil.writeAtomic(file, sb.toString());
+            } catch (IOException e) {
+                log.error("Failed to save corpus file: {}", file, e);
             }
         }
     }
