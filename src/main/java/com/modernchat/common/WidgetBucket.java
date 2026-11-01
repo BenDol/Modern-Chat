@@ -91,7 +91,8 @@ public class WidgetBucket {
             pmWidget = null;
         }
         else if (groupId == WidgetUtil.componentToInterface(InterfaceID.ToplevelPreEoc.CHAT_CONTAINER)
-              || groupId == WidgetUtil.componentToInterface(InterfaceID.ToplevelOsrsStretch.CHAT_CONTAINER)) {
+              || groupId == WidgetUtil.componentToInterface(InterfaceID.ToplevelOsrsStretch.CHAT_CONTAINER)
+              || groupId == WidgetUtil.componentToInterface(InterfaceID.Toplevel.CHAT_CONTAINER)) {
             chatViewportWidget = null;
         }
         else if (groupId == InterfaceID.CHAT_LEFT) {
@@ -163,6 +164,9 @@ public class WidgetBucket {
             chatViewportWidget = client.getWidget(InterfaceID.ToplevelPreEoc.CHAT_CONTAINER);
             if (chatViewportWidget == null) {
                 chatViewportWidget = client.getWidget(InterfaceID.ToplevelOsrsStretch.CHAT_CONTAINER);
+            }
+            if (chatViewportWidget == null) {
+                chatViewportWidget = client.getWidget(InterfaceID.Toplevel.CHAT_CONTAINER); // fixed mode
             }
         }
         return chatViewportWidget;

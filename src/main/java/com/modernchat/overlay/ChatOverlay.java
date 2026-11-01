@@ -2739,7 +2739,7 @@ public class ChatOverlay extends OverlayPanel
 
     @Override
     public boolean isResizable() {
-        return config.isResizeable();
+        return config.isResizeable() && client.isResized();
     }
 
     public void setDesiredChatSize(String newW, String newH) {
@@ -2767,6 +2767,10 @@ public class ChatOverlay extends OverlayPanel
 
     private void resizeChatbox(int width, int height) {
         if (width <= 0 || height <= 0)
+            return;
+
+        // The fixed layout has no room to grow into, so the chat keeps the game's size there
+        if (!client.isResized())
             return;
 
         if (lastViewport != null && (width == lastViewport.width && height == lastViewport.height))
