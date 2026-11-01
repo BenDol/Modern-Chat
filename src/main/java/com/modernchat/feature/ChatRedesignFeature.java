@@ -52,6 +52,7 @@ import net.runelite.client.events.ProfileChanged;
 import net.runelite.client.game.ChatIconManager;
 import net.runelite.client.ui.overlay.OverlayManager;
 
+import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.awt.Color;
@@ -389,13 +390,13 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
                 @Override public Color getScrollbarThumbColor() { return cfg.featureRedesign_MessageContainer_ScrollbarThumbColor(); }
                 // Chat Colors has no welcome message color, so it always uses the general color
                 @Override public Color getWelcomeColor() { return mainConfig.general_WelcomeChatColor(); }
-                @Override public Color getPublicColor() { return chatColorsOrDefault(ChatColorsService.Channel.PUBLIC, mainConfig.general_PublicChatColor()); }
-                @Override public Color getPrivateColor() { return chatColorsOrDefault(ChatColorsService.Channel.PRIVATE, mainConfig.general_PrivateChatColor()); }
-                @Override public Color getFriendColor() { return chatColorsOrDefault(ChatColorsService.Channel.FRIENDS, mainConfig.general_FriendsChatColor()); }
-                @Override public Color getClanColor() { return chatColorsOrDefault(ChatColorsService.Channel.CLAN, mainConfig.general_ClanChatColor()); }
-                @Override public Color getClanGuestColor() { return chatColorsOrDefault(ChatColorsService.Channel.CLAN_GUEST, mainConfig.getClanGuestColor()); }
-                @Override public Color getSystemColor() { return chatColorsOrDefault(ChatColorsService.Channel.SYSTEM, mainConfig.general_SystemChatColor()); }
-                @Override public Color getTradeColor() { return chatColorsOrDefault(ChatColorsService.Channel.TRADE, mainConfig.general_TradeChatColor()); }
+                @Override public Color getPublicColor() { Color c = chatColorFor(ChatColorsService.Channel.PUBLIC); return c != null ? c : mainConfig.general_PublicChatColor(); }
+                @Override public Color getPrivateColor() { Color c = chatColorFor(ChatColorsService.Channel.PRIVATE); return c != null ? c : mainConfig.general_PrivateChatColor(); }
+                @Override public Color getFriendColor() { Color c = chatColorFor(ChatColorsService.Channel.FRIENDS); return c != null ? c : mainConfig.general_FriendsChatColor(); }
+                @Override public Color getClanColor() { Color c = chatColorFor(ChatColorsService.Channel.CLAN); return c != null ? c : mainConfig.general_ClanChatColor(); }
+                @Override public Color getClanGuestColor() { Color c = chatColorFor(ChatColorsService.Channel.CLAN_GUEST); return c != null ? c : mainConfig.getClanGuestColor(); }
+                @Override public Color getSystemColor() { Color c = chatColorFor(ChatColorsService.Channel.SYSTEM); return c != null ? c : mainConfig.general_SystemChatColor(); }
+                @Override public Color getTradeColor() { Color c = chatColorFor(ChatColorsService.Channel.TRADE); return c != null ? c : mainConfig.general_TradeChatColor(); }
                 @Override public Color getTimestampColor() { return cfg.featureRedesign_TimestampColor(); }
                 @Override public Color getTypePrefixColor() { return cfg.featureRedesign_TypePrefixColor(); }
                 @Override public Color getNameColor() { return cfg.featureRedesign_NameColor(); }
@@ -403,8 +404,17 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
         };
     }
 
-    private Color chatColorsOrDefault(ChatColorsService.Channel channel, Color fallback) {
-        return chatColorsService.getColorOrDefault(channel, mainConfig.featureRedesign_MessageContainer_BackdropColor(), fallback);
+    /**
+     * Chat Colors colour for the channel when the integration is on and the user set one,
+     * otherwise null so the caller falls back to the plugin's own colour. The backdrop
+     * lookup only happens on the enabled branch and nothing is allocated: this runs per
+     * message and on the input line every frame.
+     */
+    private @Nullable Color chatColorFor(ChatColorsService.Channel channel) {
+        if (!chatColorsService.isEnabled())
+            return null;
+        return chatColorsService.getColor(channel,
+            MessageContainer.isTransparentBackdrop(mainConfig.featureRedesign_MessageContainer_BackdropColor()));
     }
 
     @Override
@@ -524,7 +534,7 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
                 }
                 // Other plugins (e.g. Chat Commands) edit MessageNodes and then call
                 // refreshChat(), which rebuilds the chatbox - re-read our tracked lines
-                overlay.refreshTrackedLines(false);
+                overlay.refreshTrackedLines();
             });
         }
     }
@@ -574,8 +584,8 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
         overlay.inputTick();
         // Full sweep per tick: the client never rebuilds the hidden chatbox, so BUILD_CHATBOX
         // does not fire for plugin edits (Chat Commands) while Modern Chat is active. Cost is
-        // bounded by the per-line edit window; idle ticks exit on the tracked-line counters.
-        overlay.refreshTrackedLines(false);
+        // bounded by the per-line edit window; idle ticks exit on the tracked-line counter.
+        overlay.refreshTrackedLines();
     }
 
     @Subscribe(priority = -3) // run after ChatMessageManager

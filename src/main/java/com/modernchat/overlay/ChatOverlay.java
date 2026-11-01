@@ -122,11 +122,11 @@ import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
-import java.util.function.IntFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -185,10 +185,9 @@ public class ChatOverlay extends OverlayPanel
     private volatile List<MessageContainer> sweepContainers = null;
     // Containers owned by other features (e.g. the peek overlay) that join our sweep
     private final List<MessageContainer> externalRefreshContainers = new CopyOnWriteArrayList<>();
-    // Client cycle of the last full / live-only sweep; both features sweep on the same
-    // events, so repeat calls within one cycle are deduped
-    private int lastFullSweepCycle = -1;
-    private int lastLiveSweepCycle = -1;
+    // Client cycle of the last sweep; both features sweep on the same events, so repeat
+    // calls within one cycle are deduped
+    private int lastSweepCycle = -1;
 
     // All tab constants (replaces Public, receives all messages)
     private static final String ALL_TAB_KEY = "ALL";
@@ -284,6 +283,11 @@ public class ChatOverlay extends OverlayPanel
     private Dropdown<ChannelFilterType> filterDropdown;
     private int filterInputInnerRight = 0; // Tracks reduced input width when filter button is shown
     private long filterFlashUntilMs = 0; // Timestamp until which the filter indicator should flash
+    // Tinted filter icon, rebuilt only when the source icon or the tint colour changes;
+    // tinting on every frame allocated a BufferedImage and ran a per-pixel loop each time
+    private volatile BufferedImage tintedFilterIcon;
+    private volatile BufferedImage tintedFilterIconSource;
+    private volatile Color tintedFilterIconColor;
     private static final long FILTER_FLASH_DURATION_MS = 5_000; // 5 seconds
 
     // Report button / session timer
@@ -441,6 +445,9 @@ public class ChatOverlay extends OverlayPanel
         sweepContainers = null;
 
         lastViewport = null;
+        tintedFilterIcon = null;
+        tintedFilterIconSource = null;
+        tintedFilterIconColor = null;
         commandMode = false;
         pendingCommandMode = false;
         syncingInput = false;
@@ -1010,7 +1017,7 @@ public class ChatOverlay extends OverlayPanel
             int iconY = y + (size - iconSize) / 2;
 
             // Apply color tint to icon
-            BufferedImage tintedIcon = tintImage(filterIcon, iconColor);
+            BufferedImage tintedIcon = getTintedFilterIcon(filterIcon, iconColor);
             g.drawImage(tintedIcon, iconX, iconY, iconSize, iconSize, null);
         } else {
             // Fallback: draw a simple filter symbol
@@ -1035,6 +1042,15 @@ public class ChatOverlay extends OverlayPanel
             g.setColor(new Color(255, 50, 50, (int)(alpha * 255)));
             g.fillOval(x + size - 5, y + 1, 5, 5);
         }
+    }
+
+    private BufferedImage getTintedFilterIcon(BufferedImage src, Color tint) {
+        if (tintedFilterIcon == null || tintedFilterIconSource != src || !Objects.equals(tint, tintedFilterIconColor)) {
+            tintedFilterIcon = tintImage(src, tint);
+            tintedFilterIconSource = src;
+            tintedFilterIconColor = tint;
+        }
+        return tintedFilterIcon;
     }
 
     private BufferedImage tintImage(BufferedImage src, Color tint) {
@@ -2058,7 +2074,16 @@ public class ChatOverlay extends OverlayPanel
         return OverlayLayer.UNDER_WIDGETS;
     }
 
-    public synchronized void applyLayer() {
+    /**
+     * Applies the target layer on the client thread (inline when already there). Callers
+     * are AWT focus changes, config changes on the EDT and the render pass itself, and the
+     * layer field is read by the renderer, so the swap must not happen off-thread.
+     */
+    public void applyLayer() {
+        clientThread.invoke(this::applyLayerNow);
+    }
+
+    private synchronized void applyLayerNow() {
         OverlayLayer target = getTargetLayer();
         if (getLayer() == target)
             return;
@@ -2191,9 +2216,10 @@ public class ChatOverlay extends OverlayPanel
             messageService.sendStrippedMessage(message, prefix.getMode());
         }
 
-        // Vanilla "Chatbox Mode - Set Automatically" makes plain aliases behave sticky
+        // Vanilla "Chatbox Mode - Set Automatically" makes plain aliases behave sticky.
+        // Tab and container state belongs to the client thread; this runs on the AWT key thread
         if (prefix.isSticky() || chatboxModeAutoset)
-            switchInputMode(prefix.getMode());
+            clientThread.invoke(() -> switchInputMode(prefix.getMode()));
 
         return true;
     }
@@ -2413,61 +2439,29 @@ public class ChatOverlay extends OverlayPanel
     }
 
     /**
-     * Re-check tracked MessageNodes across all containers and rebuild lines other plugins
-     * edited after capture (e.g. Chat Commands, issue #20). All containers - including
-     * externally registered ones such as the peek overlay - share one lazily built
-     * id -> MessageNode index per sweep. Both the redesign and peek features call this for
-     * the same events, so repeat calls within one client cycle are no-ops; a node edit
-     * landing later in the same cycle is caught by the next BUILD_CHATBOX sweep.
+     * Re-check tracked MessageNodes across all containers - including externally registered
+     * ones such as the peek overlay - and rebuild lines other plugins edited after capture
+     * (e.g. Chat Commands, issue #20). Each line holds its own node reference, so a sweep
+     * is a handful of field reads per tracked line and needs no index of the chat buffers.
+     * Both the redesign and peek features call this for the same events, so repeat calls
+     * within one client cycle are no-ops; a node edit landing later in the same cycle is
+     * caught by the next BUILD_CHATBOX sweep.
      */
-    public void refreshTrackedLines(boolean liveOnly) {
+    public void refreshTrackedLines() {
         int cycle = client.getGameCycle();
-        if (cycle == lastFullSweepCycle || (liveOnly && cycle == lastLiveSweepCycle))
+        if (cycle == lastSweepCycle)
             return;
-        if (liveOnly)
-            lastLiveSweepCycle = cycle;
-        else
-            lastFullSweepCycle = cycle;
+        lastSweepCycle = cycle;
 
         // Own containers are not rendered while hidden or while legacy chat is showing;
         // they catch up on the first sweep after becoming visible again
-        List<MessageContainer> own = hidden || legacyShowing ? List.of() : getSweepContainers();
-
-        boolean anyTracked = false;
-        for (MessageContainer container : own) {
-            if (container.hasTrackedLines(liveOnly)) {
-                anyTracked = true;
-                break;
+        if (!hidden && !legacyShowing) {
+            for (MessageContainer container : getSweepContainers()) {
+                container.refreshTrackedLines();
             }
-        }
-        if (!anyTracked) {
-            for (MessageContainer container : externalRefreshContainers) {
-                if (container.hasTrackedLines(liveOnly)) {
-                    anyTracked = true;
-                    break;
-                }
-            }
-        }
-        if (!anyTracked)
-            return;
-
-        // One id -> node index per sweep, built only when a tracked line needs a lookup
-        IntFunction<MessageNode> lookup = new IntFunction<MessageNode>() {
-            private Map<Integer, MessageNode> index;
-
-            @Override
-            public MessageNode apply(int id) {
-                if (index == null)
-                    index = ClientUtil.buildMessageNodeIndex(client);
-                return index.get(id);
-            }
-        };
-
-        for (MessageContainer container : own) {
-            container.refreshTrackedLines(liveOnly, lookup);
         }
         for (MessageContainer container : externalRefreshContainers) {
-            container.refreshTrackedLines(liveOnly, lookup);
+            container.refreshTrackedLines();
         }
     }
 
@@ -2646,10 +2640,11 @@ public class ChatOverlay extends OverlayPanel
      * ("display text|c"), or null when the line carries no resolvable url code.
      */
     private @Nullable String resolveNewspostUrl(RichLine rl) {
-        if (rl == null || rl.getMessageNodeId() < 0)
+        if (rl == null)
             return null;
-        MessageNode node = ClientUtil.buildMessageNodeIndex(client).get(rl.getMessageNodeId());
-        if (node == null)
+        MessageNode node = rl.getMessageNode();
+        // The client may reuse node objects; only trust one that still carries the captured id
+        if (node == null || node.getId() != rl.getMessageNodeId())
             return null;
         int index = ChatUtil.getBroadcastUrlIndex(node.getValue());
         if (index < 0)
@@ -2859,8 +2854,10 @@ public class ChatOverlay extends OverlayPanel
 
     public void hideLegacyChat(boolean tryShowOverlay) {
         boolean systemWidgetActive = ClientUtil.isSystemWidgetActive(client);
-        log.debug("Hiding legacy chat (tryShowOverlay={}, systemWidgetActive={}, wasHidden={}, legacyShowing={}, commandMode={})",
-            tryShowOverlay, systemWidgetActive, wasHidden, legacyShowing, commandMode);
+        if (log.isDebugEnabled()) {
+            log.debug("Hiding legacy chat (tryShowOverlay={}, systemWidgetActive={}, wasHidden={}, legacyShowing={}, commandMode={})",
+                tryShowOverlay, systemWidgetActive, wasHidden, legacyShowing, commandMode);
+        }
         if (systemWidgetActive)
             return;
 
@@ -3065,6 +3062,11 @@ public class ChatOverlay extends OverlayPanel
                 pendingCommandMode = true;
                 ChatProxy chatProxy = chatProxyProvider.get();
                 clientThread.invokeAtTickEnd(() -> {
+                    // A shutDown in the meantime cleared the pending flag; do not re-arm
+                    // command mode on an overlay that is no longer running
+                    if (!pendingCommandMode)
+                        return;
+
                     // Flip the flag atomically with the legacy-chat show so a same-tick
                     // hideLegacyChat (BUILD_CHATBOX) can't clear it before the session starts
                     commandMode = true;

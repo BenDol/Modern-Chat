@@ -41,8 +41,6 @@ public interface MessageContainerConfig extends ChatColors
 
     Padding getPadding();
 
-    int getMaxLines();
-
     int getLineSpacing();
 
     int getScrollStep();
@@ -147,11 +145,6 @@ public interface MessageContainerConfig extends ChatColors
         @Override
         public Padding getPadding() {
             return new Padding(2, 0, 2, 2);
-        }
-
-        @Override
-        public int getMaxLines() {
-            return 50;
         }
 
         @Override

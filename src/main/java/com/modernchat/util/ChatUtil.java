@@ -3,6 +3,10 @@ package com.modernchat.util;
 import com.modernchat.common.ChatMessageBuilder;
 import com.modernchat.common.ChatMode;
 import com.modernchat.common.MessageLine;
+
+import com.google.common.base.CharMatcher;
+import lombok.Value;
+
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.FriendsChatManager;
@@ -19,7 +23,7 @@ import net.runelite.api.clan.ClanSettings;
 import net.runelite.api.clan.ClanTitle;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.widgets.Widget;
-import lombok.Value;
+
 import net.runelite.client.chat.ChatColorType;
 import net.runelite.client.game.ChatIconManager;
 import net.runelite.client.util.ColorUtil;
@@ -339,14 +343,6 @@ public class ChatUtil
         return name;
     }
 
-    public static List<String> chunk(String s, int limit) {
-        if (limit <= 0 || s == null || s.isEmpty()) return List.of(s == null ? "" : s);
-        List<String> out = new ArrayList<>((s.length() + limit - 1) / limit);
-        Matcher m = Pattern.compile("(?s).+" + limit + "}").matcher(s);
-        while (m.find()) out.add(m.group());
-        return out;
-    }
-
     public static Optional<String> getClipboardText() {
         try {
             Clipboard cb = Toolkit.getDefaultToolkit().getSystemClipboard();
@@ -431,6 +427,18 @@ public class ChatUtil
         return "";
     }
 
+    /** Separators {@link Text#toJagexName} turns into spaces: non-breaking space, underscore, hyphen. */
+    private static final Pattern JAGEX_NAME_SEPARATORS = Pattern.compile("[\\u00A0_-]");
+
+    /**
+     * Same normalisation as {@link Text#toJagexName}, which compiles its regex on every call;
+     * this runs for every clan and friends chat message, twice (redesign and peek). Use this
+     * everywhere the plugin normalises a name so there is a single implementation.
+     */
+    public static String toJagexName(String str) {
+        return CharMatcher.ascii().retainFrom(JAGEX_NAME_SEPARATORS.matcher(str).replaceAll(" ")).trim();
+    }
+
     /**
      * Resolve the clan/friends chat rank icon for a message sender, or -1 if none.
      * The game injects rank icons at widget-build time, so they never arrive in the
@@ -448,7 +456,7 @@ public class ChatUtil
             return -1;
 
         // Chat names carry non-breaking spaces - normalize before member lookups
-        String cleanName = Text.toJagexName(senderName);
+        String cleanName = toJagexName(senderName);
         if (cleanName.isEmpty())
             return -1;
 
@@ -624,9 +632,11 @@ public class ChatUtil
             String rlFormat = node.getRuneLiteFormatMessage();
             nodeValueSnapshot = rlFormat != null ? rlFormat : node.getValue();
         }
+        // Resolved once here rather than by every container the line is pushed into
+        boolean liveUpdating = isLiveUpdatingText(nodeValueSnapshot);
 
         return new MessageLine(text, type, timestamp, senderName, receiverName, prefix, duplicateKey, collapsed,
-            senderIconId, messageNodeId, nodeValueSnapshot, senderPrefix);
+            senderIconId, node, messageNodeId, nodeValueSnapshot, senderPrefix, liveUpdating);
     }
 
     /**
@@ -715,8 +725,37 @@ public class ChatUtil
     /** Chat lines the client rewrites in place each tick start with this (issue #14) */
     public static final String SYSTEM_UPDATE_PREFIX = "System update";
 
+    /**
+     * True when the text, with any {@code <...>} tags ignored, starts with the system update
+     * prefix. Same result as stripping the tags first, without the regex pass and the
+     * allocations; this runs for every split-pm child on every client tick while the chat
+     * is hidden.
+     */
     public static boolean isLiveUpdatingText(@Nullable String s) {
-        return s != null && Text.removeTags(s).startsWith(SYSTEM_UPDATE_PREFIX);
+        return s != null && startsWithIgnoringTags(s, SYSTEM_UPDATE_PREFIX);
+    }
+
+    /**
+     * Whether {@code s} starts with {@code prefix} once tag sequences ({@code <...>}) are
+     * skipped. Mirrors {@link Text#removeTags}: an unterminated '<' is kept as a literal.
+     */
+    static boolean startsWithIgnoringTags(String s, String prefix) {
+        int n = 0;
+        for (int i = 0; i < s.length() && n < prefix.length(); ) {
+            char ch = s.charAt(i);
+            if (ch == '<') {
+                int close = s.indexOf('>', i + 1);
+                if (close >= 0) {
+                    i = close + 1;
+                    continue;
+                }
+            }
+            if (ch != prefix.charAt(n))
+                return false;
+            n++;
+            i++;
+        }
+        return n == prefix.length();
     }
 
     public static String getPrefix(ChatMessageType type) {

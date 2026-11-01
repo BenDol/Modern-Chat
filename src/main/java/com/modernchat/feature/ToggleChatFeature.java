@@ -319,8 +319,10 @@ public class ToggleChatFeature extends AbstractChatFeature<ToggleChatFeatureConf
             return;
         }
 
-		log.debug("Toggle key pressed (systemWidgetActive={}, commandMode={}, hidden={}, legacy={})",
-			chatProxy.isSystemWidgetActive(), chatProxy.isCommandMode(), chatProxy.isHidden(), chatProxy.isLegacy());
+		if (log.isDebugEnabled()) {
+			log.debug("Toggle key pressed (systemWidgetActive={}, commandMode={}, hidden={}, legacy={})",
+				chatProxy.isSystemWidgetActive(), chatProxy.isCommandMode(), chatProxy.isHidden(), chatProxy.isLegacy());
+		}
 
 		// Don't toggle when a system widget is active (dialog, "Enter amount:", etc.)
 		// This prevents the deferred toggle from firing after the system input closes.

@@ -5,6 +5,7 @@ import com.modernchat.common.ChatMessageBuilder;
 import com.modernchat.common.ChatProxy;
 import com.modernchat.common.NotificationService;
 import com.modernchat.event.ChatSendLockedEvent;
+import com.modernchat.util.ChatUtil;
 import com.modernchat.util.ClientUtil;
 import com.modernchat.util.StringUtil;
 import lombok.Getter;
@@ -108,7 +109,7 @@ public class PrivateChatService implements ChatService, KeyListener {
     public void onChatMessage(ChatMessage e) {
         final ChatMessageType t = e.getType();
         if (t == ChatMessageType.PRIVATECHAT || t == ChatMessageType.MODPRIVATECHAT) {
-            lastPmFrom = Text.toJagexName(Text.removeTags(e.getName()));
+            lastPmFrom = ChatUtil.toJagexName(Text.removeTags(e.getName()));
             log.debug("lastPmFrom = {}", lastPmFrom);
         }
     }
@@ -157,7 +158,7 @@ public class PrivateChatService implements ChatService, KeyListener {
 
         canShowLockMessage = true;
 
-        final String currentTarget = Text.toJagexName(target);
+        final String currentTarget = ChatUtil.toJagexName(target);
         final String body = pendingPrefill;
         pendingPmTarget = null;
         pendingPrefill = null;

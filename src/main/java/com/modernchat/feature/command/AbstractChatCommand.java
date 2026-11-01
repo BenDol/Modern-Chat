@@ -1,10 +1,11 @@
 package com.modernchat.feature.command;
 
+import com.modernchat.util.ChatUtil;
+
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.input.KeyManager;
-import net.runelite.client.util.Text;
 
 import javax.inject.Inject;
 import java.awt.event.KeyEvent;
@@ -54,7 +55,7 @@ public abstract class AbstractChatCommand implements CommandsChatFeature.ChatCom
             return null;
         }
 
-        String target = Text.toJagexName(arg.trim());
+        String target = ChatUtil.toJagexName(arg.trim());
         if (target.isEmpty()) {
             log.warn("Invalid target name for /w command");
             return null;
