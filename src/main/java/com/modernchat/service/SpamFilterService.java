@@ -19,6 +19,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.regex.Pattern;
 
 import static com.modernchat.ModernChatConfigBase.GROUP;
 
@@ -41,6 +42,8 @@ public class SpamFilterService implements ChatService
     private static final String HAM_CORPUS_FILE = "user_good_corpus.txt";
     // Plain state key (not a ModernChatConfigBase.Field) so profiles never export it
     private static final String IMPORT_NOTICE_SHOWN_KEY = "spamFilterImportNoticeShown";
+    // Runs on every incoming message, for both the spam and the ham list
+    private static final Pattern SCORE_SUFFIX = Pattern.compile("\\s*\\([0-9.]+\\)$");
 
     @Inject private ConfigManager configManager;
     @Inject private NotificationService notificationService;
@@ -317,7 +320,7 @@ public class SpamFilterService implements ChatService
      */
     private String cleanMessage(String message) {
         // Remove spam score suffix if present (e.g., " (0.85)" at the end)
-        return message.replaceAll("\\s*\\([0-9.]+\\)$", "").trim();
+        return SCORE_SUFFIX.matcher(message).replaceAll("").trim();
     }
 
     private synchronized void appendToCorpus(String message, List<String> corpus, Filepath corpusFile) {

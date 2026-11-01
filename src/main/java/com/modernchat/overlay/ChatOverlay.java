@@ -113,7 +113,6 @@ import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -297,6 +296,8 @@ public class ChatOverlay extends OverlayPanel
     // Report button / session timer
     private final Rectangle reportButtonBounds = new Rectangle();
     @Setter private volatile Instant loginTime = null;
+    private long sessionTimerSeconds = -1;
+    private String sessionTimerText = "";
 
     // Combat achievement lookup
     private static final String WIKI_SEARCH_URL = "https://oldschool.runescape.wiki/w/Special:Search?search=";
@@ -999,14 +1000,23 @@ public class ChatOverlay extends OverlayPanel
     }
 
     private String getReportButtonText() {
-        if (mainConfig.featureRedesign_ShowSessionTimer() && loginTime != null) {
-            Duration d = Duration.between(loginTime, Instant.now());
-            long h = d.toHours();
-            long m = d.toMinutesPart();
-            long s = d.toSecondsPart();
-            if (h > 0) return String.format("%d:%02d:%02d", h, m, s);
-            if (m > 0) return String.format("%d:%02d", m, s);
-            return String.format("%ds", s);
+        final Instant login = loginTime;
+        if (mainConfig.featureRedesign_ShowSessionTimer() && login != null) {
+            // Drawn every frame but only changes once a second
+            long elapsed = Math.max(0, (System.currentTimeMillis() - login.toEpochMilli()) / 1000);
+            if (elapsed != sessionTimerSeconds) {
+                sessionTimerSeconds = elapsed;
+                long h = elapsed / 3600;
+                long m = (elapsed % 3600) / 60;
+                long s = elapsed % 60;
+                if (h > 0)
+                    sessionTimerText = String.format("%d:%02d:%02d", h, m, s);
+                else if (m > 0)
+                    sessionTimerText = String.format("%d:%02d", m, s);
+                else
+                    sessionTimerText = String.format("%ds", s);
+            }
+            return sessionTimerText;
         }
         return "Report";
     }

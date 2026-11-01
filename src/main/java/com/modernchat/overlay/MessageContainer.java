@@ -65,6 +65,7 @@ import java.util.Deque;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -137,6 +138,10 @@ public class MessageContainer extends Overlay
     protected int contentHeightPx = 0;
     @Getter @Setter protected boolean userScrolled = false;
     @Getter protected int lastLineHeight = 16;
+
+    // What the cached line wrapping was computed for
+    private int wrapWidth = -1;
+    private Font wrapFont = null;
 
     // Scrollbar geometry for hit-tests
     protected final Rectangle thumb = new Rectangle(0, 0, 0, 0);
@@ -280,6 +285,14 @@ public class MessageContainer extends Overlay
             FontMetrics fm = g.getFontMetrics();
             final int lineH = fm.getAscent() + fm.getDescent() + config.getLineSpacing();
             lastLineHeight = Math.max(1, lineH);
+
+            // Background tabs and the peek overlay are not told about a resize, so a line
+            // cache is only valid for the width and font it was wrapped with
+            if (innerW != wrapWidth || !font.equals(wrapFont)) {
+                wrapWidth = innerW;
+                wrapFont = font;
+                dirty();
+            }
 
             float newestLineAlpha = 0f;
 
@@ -1201,7 +1214,43 @@ public class MessageContainer extends Overlay
 
         if (!cur.getSegs().isEmpty())
             out.add(cur);
+        for (VisualLine line : out)
+            coalesceRuns(line);
         return out;
+    }
+
+    /**
+     * Merges neighbouring runs that draw identically, so a row costs one draw per colour
+     * rather than one per word and space; text shadow and outline multiply every draw.
+     * Blank runs at the start of a row go first: the renderer skips them, which it can
+     * no longer do once they are merged into the word after them.
+     */
+    static void coalesceRuns(VisualLine line) {
+        List<TextSegment> segs = line.getSegs();
+        int start = 0;
+        while (start < segs.size() && isPlainRun(segs.get(start)) && segs.get(start).getText().isBlank())
+            start++;
+
+        List<TextSegment> merged = new ArrayList<>(segs.size() - start);
+        for (int i = start; i < segs.size(); i++) {
+            TextSegment seg = segs.get(i);
+            int last = merged.size() - 1;
+            if (last >= 0 && canMergeRuns(merged.get(last), seg))
+                merged.set(last, copyRun(seg, merged.get(last).getText() + seg.getText()));
+            else
+                merged.add(seg);
+        }
+
+        segs.clear();
+        segs.addAll(merged);
+    }
+
+    private static boolean isPlainRun(TextSegment seg) {
+        return seg.getClass() == TextSegment.class || seg.getClass() == SenderSegment.class;
+    }
+
+    private static boolean canMergeRuns(TextSegment a, TextSegment b) {
+        return a.getClass() == b.getClass() && isPlainRun(a) && Objects.equals(a.getColor(), b.getColor());
     }
 
     /** Copies a wrapped text run, preserving SenderSegment type so render-time recolor survives wrapping. */
