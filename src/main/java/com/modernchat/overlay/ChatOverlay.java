@@ -220,6 +220,8 @@ public class ChatOverlay extends OverlayPanel
     @Nullable private volatile ChatMode inputModeOverride = null;
     // Cached vanilla "Chatbox Mode - Set Automatically" setting (varbit, read on client thread)
     private volatile boolean chatboxModeAutoset = false;
+    // Refreshed each game tick; channel prefixes are parsed on the AWT key thread
+    private volatile boolean groupIronman = false;
 
     // Selection state
     private int selStart = 0;
@@ -1879,6 +1881,8 @@ public class ChatOverlay extends OverlayPanel
     }
 
     public void inputTick() {
+        groupIronman = ClientUtil.isGroupIronman(client);
+
         if (inputFocused) {
             long now = System.currentTimeMillis();
             if (now - lastBlinkMs > 500) {
@@ -2193,6 +2197,11 @@ public class ChatOverlay extends OverlayPanel
         if (!config.isChannelPrefixesEnabled())
             return false;
 
+        // A private tab sends everything typed to that player, so a leading slash can
+        // never redirect a private message into a public channel
+        if (getCurrentTarget() != null)
+            return false;
+
         // Vanilla only treats a '/' at position 0 as a channel prefix; a message that
         // starts with whitespace then '/' is a normal message (leading spaces preserved)
         if (text.isEmpty() || text.charAt(0) != '/')
@@ -2208,6 +2217,14 @@ public class ChatOverlay extends OverlayPanel
         if (prefix == null)
             return false;
 
+        // Group channels only exist for group ironman accounts; MessageService falls
+        // through to the next vanilla match, same as the game ("////hi" becomes guest "/hi")
+        if (prefix.getMode() == ChatMode.CLAN_GIM && !groupIronman)
+            return false;
+
+        // Vanilla "Chatbox Mode - Set Automatically" makes plain aliases behave sticky
+        final boolean setChannel = prefix.isSticky() || chatboxModeAutoset;
+
         String message = prefix.getMessage();
         if (!message.trim().isEmpty()) {
             // Keep the last typed input slash-free so CommandsChatFeature does not
@@ -2216,12 +2233,13 @@ public class ChatOverlay extends OverlayPanel
             // Record the typed form (with prefix) so history recall replays the
             // routing; the ChatboxInput echo of the stripped message is skipped
             eventBus.post(new SubmitHistoryEvent(text, message));
-            messageService.sendStrippedMessage(message, prefix.getMode());
+            messageService.sendStrippedMessage(message, prefix.getMode(), setChannel);
+        } else if (setChannel) {
+            messageService.setChatboxMode(prefix.getMode());
         }
 
-        // Vanilla "Chatbox Mode - Set Automatically" makes plain aliases behave sticky.
         // Tab and container state belongs to the client thread; this runs on the AWT key thread
-        if (prefix.isSticky() || chatboxModeAutoset)
+        if (setChannel)
             clientThread.invoke(() -> switchInputMode(prefix.getMode()));
 
         return true;

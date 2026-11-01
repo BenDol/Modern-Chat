@@ -49,6 +49,15 @@ public enum ChannelPrefix
         this.groupIronmanOnly = groupIronmanOnly;
     }
 
+    /** Value the game's chatbox mode takes for the channel, or -1 when it has none. */
+    public static int chatboxModeOf(ChatMode mode) {
+        for (ChannelPrefix p : values()) {
+            if (p.mode == mode)
+                return p.chatboxMode;
+        }
+        return -1;
+    }
+
     /**
      * Finds the channel prefix the given input starts with, or null when it has none.
      * Entries are tested in declaration order, which mirrors the game's own precedence

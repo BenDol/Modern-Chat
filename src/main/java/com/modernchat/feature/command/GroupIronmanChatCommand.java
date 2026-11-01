@@ -43,6 +43,6 @@ public class GroupIronmanChatCommand extends AbstractChatCommand {
             return;
 
         ev.consume();
-        messageService.sendStrippedMessage(text, ChatMode.CLAN_GIM);
+        messageService.sendStrippedMessage(text, ChatMode.CLAN_GIM, false);
     }
 }

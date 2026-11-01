@@ -65,18 +65,28 @@ public class MessageService implements ChatService
     }
 
     public void sendMessage(String text, ChatMode mode, @Nullable String targetName) {
-        sendMessage(text, mode, targetName, true);
+        sendMessage(text, mode, targetName, true, -1);
     }
 
     /**
      * Sends text whose channel prefix was already removed, so it reaches the given
-     * channel as written: "/p // is clan chat" must go to public, not clan.
+     * channel as written: "/p // is clan chat" must go to public, not clan, and
+     * "/p ::bank" sends the text instead of running a command.
+     *
+     * @param setChatboxMode also make the channel the player's chatbox mode
      */
-    public void sendStrippedMessage(String text, ChatMode mode) {
-        sendMessage(text, mode, null, false);
+    public void sendStrippedMessage(String text, ChatMode mode, boolean setChatboxMode) {
+        sendMessage(text, mode, null, false, setChatboxMode ? ChannelPrefix.chatboxModeOf(mode) : -1);
     }
 
-    private void sendMessage(String text, ChatMode mode, @Nullable String targetName, boolean honorPrefix) {
+    /** Switches the player's chatbox mode without sending anything, like a bare "/@c". */
+    public void setChatboxMode(ChatMode mode) {
+        final int chatboxMode = ChannelPrefix.chatboxModeOf(mode);
+        if (chatboxMode != -1)
+            clientThread.invoke(() -> sendChannelMessage("", mode, false, chatboxMode));
+    }
+
+    private void sendMessage(String text, ChatMode mode, @Nullable String targetName, boolean honorPrefix, int chatboxMode) {
         if (StringUtil.isNullOrEmpty(text))
             return;
 
@@ -91,7 +101,7 @@ public class MessageService implements ChatService
 
         // Handle :: commands
         final String trimmed = text.trim();
-        if (trimmed.startsWith("::")) {
+        if (honorPrefix && trimmed.startsWith("::")) {
             clientThread.invoke(() -> {
                 client.setVarcStrValue(VarClientID.CHATINPUT, text);
                 String typedText = trimmed.substring(2);
@@ -114,15 +124,15 @@ public class MessageService implements ChatService
             return;
         }
 
-        clientThread.invoke(() -> sendChannelMessage(text, mode, honorPrefix));
+        clientThread.invoke(() -> sendChannelMessage(text, mode, honorPrefix, chatboxMode));
 
         lastSendTimestamp = System.currentTimeMillis();
     }
 
-    private void sendChannelMessage(String text, ChatMode mode, boolean honorPrefix) {
+    private void sendChannelMessage(String text, ChatMode mode, boolean honorPrefix, int requestedChatboxMode) {
         String message = text;
         ChatMode channel = mode;
-        int chatboxMode = -1; // -1 leaves the player's chatbox mode untouched
+        int chatboxMode = requestedChatboxMode; // -1 leaves the player's chatbox mode untouched
 
         // Honor the vanilla channel prefixes (/g, /@g, ////, /c, //, /f, /p, ...)
         // the same way the game's own chatbox does.
