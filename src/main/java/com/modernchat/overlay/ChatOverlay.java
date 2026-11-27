@@ -1547,7 +1547,7 @@ public class ChatOverlay extends OverlayPanel
         if (mode != InputColorMode.TEXT && mode != InputColorMode.BOTH)
             return config.getInputTextColor();
 
-        // Same routing indicator as the prefix: show the channel the text will go to
+        // Same indicator as the prefix: the active tab's channel (the game routes channel prefixes)
         final MessageContainer container = messageContainer;
         Color textColor = container != null ? container.getTextColor() : null;
         return textColor != null ? textColor : config.getInputTextColor();
@@ -2091,9 +2091,11 @@ public class ChatOverlay extends OverlayPanel
         final String text = getInputText();
         SubmitResult result = SubmitResult.HANDLED;
         if (!text.trim().isEmpty()) {
+            // No local player while hopping or loading: nothing can be sent, so keep the text
             Player player = client.getLocalPlayer();
-            if (player != null)
-                result = messageService.submit(text, getCurrentMode(), getCurrentTarget(), this::restoreUnsentInput);
+            result = player != null
+                ? messageService.submit(text, getCurrentMode(), getCurrentTarget(), this::restoreUnsentInput)
+                : SubmitResult.RETAINED;
 
             if (result == SubmitResult.RETAINED)
                 return result; // keep the text so the player can try again

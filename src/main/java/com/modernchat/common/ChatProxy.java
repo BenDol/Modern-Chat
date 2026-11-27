@@ -15,7 +15,6 @@ import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.awt.Rectangle;
-import java.awt.event.KeyEvent;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Singleton
@@ -152,15 +151,6 @@ public class ChatProxy
 
     public boolean isLegacy() {
         return modernChat == null || !modernChat.isEnabled() || modernChat.isLegacyShowing();
-    }
-
-    public boolean submitInput(KeyEvent keyEvent) {
-        if (modernChat.isEnabled()) {
-            return modernChat.submitInput(keyEvent);
-        } else {
-            //messageService.sendMessage(client, keyEvent);
-        }
-        return false;
     }
 
     /**

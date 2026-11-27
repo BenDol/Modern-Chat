@@ -20,6 +20,7 @@ import net.runelite.client.input.KeyListener;
 import net.runelite.client.util.Text;
 import org.apache.commons.lang3.tuple.Pair;
 
+import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.util.Locale;
@@ -193,10 +194,30 @@ public class CommandsChatFeature extends AbstractChatFeature<CommandsChatFeature
         String raw = ev.getValue();
         if (raw == null || raw.isEmpty()) return;
 
-        if (!raw.startsWith("/") && lastChatInput != null && lastChatInput.startsWith("/"))
-            raw = "/" + raw; // Ensure it starts with a slash
+        handleChatSubmit(withTypedSlash(raw), ev);
+    }
 
-        handleChatSubmit(raw, ev);
+    /**
+     * The submitted chat message as the player typed it. The game strips its "/" friends chat
+     * prefix before the message reaches ChatboxInput, so "/w Bob" arrives as "w Bob"; this puts
+     * the slash back. MUST be on client thread.
+     */
+    public String withTypedSlash(String submitted) {
+        return restoreTypedSlash(submitted, lastChatInput);
+    }
+
+    /**
+     * Puts back a single "/" only when that is exactly what was stripped: other prefixes
+     * ("//", "/f ", "/g ") route the message to a channel, and their text must not be read as
+     * a command ("// group trip" is clan chat, not "/group").
+     */
+    static String restoreTypedSlash(String submitted, @Nullable String typed) {
+        if (submitted == null || submitted.startsWith("/") || typed == null)
+            return submitted;
+
+        String typedText = Text.removeTags(typed).trim();
+        String slashed = "/" + submitted;
+        return typedText.equals(slashed.trim()) ? slashed : submitted;
     }
 
     private void handleChatSubmit(String raw, ChatboxInput ev) {

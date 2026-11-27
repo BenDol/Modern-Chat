@@ -222,7 +222,7 @@ public class ClientUtil
      * Whether two display names are the same player, the way the game compares them.
      */
     public static boolean isSamePlayer(String a, String b) {
-        return Text.toJagexName(a).equalsIgnoreCase(Text.toJagexName(b));
+        return ChatUtil.toJagexName(a).equalsIgnoreCase(ChatUtil.toJagexName(b));
     }
 
     public static void clearChatInput(Client client, ClientThread clientThread, Runnable callback) {

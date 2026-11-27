@@ -80,7 +80,9 @@ public class ChannelFilterState {
         return !filterType.isDisabledIn(flags);
     }
 
-    public ChannelFilterType mapMessageTypeToFilter(ChatMessageType messageType) {
+    public @Nullable ChannelFilterType mapMessageTypeToFilter(@Nullable ChatMessageType messageType) {
+        if (messageType == null)
+            return null; // untyped line: no filter applies, so it shows
         switch (messageType) {
             case PUBLICCHAT:
             case MODCHAT:

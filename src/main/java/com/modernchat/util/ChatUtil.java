@@ -408,14 +408,6 @@ public class ChatUtil
         return -1; // Default icon ID if not found
     }
 
-    public static @Nullable MessageLine createMessageLine(ChatMessage e, Client client) {
-        return createMessageLine(e, client, true);
-    }
-
-    public static @Nullable MessageLine createMessageLine(ChatMessage e, Client client, boolean requireLocalPlayer) {
-        return createMessageLine(e, client, requireLocalPlayer, null);
-    }
-
     /** Pattern to detect ChatFilterPlugin's collapse suffix like " (2)", " (15)" etc. */
     private static final Pattern COLLAPSE_PATTERN = Pattern.compile(" \\(\\d+\\)$");
 
@@ -460,10 +452,6 @@ public class ChatUtil
         ChatMessageType.MODCHAT,
         ChatMessageType.NPC_SAY
     );
-
-    public static @Nullable MessageLine createMessageLine(ChatMessage e, Client client, boolean requireLocalPlayer, @Nullable String filteredMessage) {
-        return createMessageLine(e, client, requireLocalPlayer, filteredMessage, null);
-    }
 
     /**
      * Create a MessageLine from a ChatMessage, optionally using a filtered message text.
@@ -589,8 +577,11 @@ public class ChatUtil
                 builder.img(icon);
             }
 
-            // message should always be last
-            message = params[params.length - 1];
+            // message should always be last; in a player's message only the game's own
+            // "IMG:x|" is a param, so any pipe after it belongs to the text
+            message = PLAYER_TYPED_MESSAGETYPES.contains(type)
+                ? msg.substring(msg.indexOf('|') + 1)
+                : params[params.length - 1];
         }
 
         builder.append(message, false);

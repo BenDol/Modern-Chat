@@ -137,7 +137,9 @@ public class MessageService implements ChatService
      */
     private void recordSend() {
         long now = System.currentTimeMillis();
-        if (isSendCooldownActive() && sendHotMessageCount.incrementAndGet() >= SEND_HOT_MESSAGE_MAX) {
+        // Locks once this send fills the burst, so the next one is retained: the same burst
+        // size as when the count was taken at submit time
+        if (isSendCooldownActive() && sendHotMessageCount.incrementAndGet() >= SEND_HOT_MESSAGE_MAX - 1) {
             if (now - lastSendLock >= SEND_LOCK_COUNT_RESET_MS)
                 sendLockCount.set(0);
             lastSendLock = now;

@@ -83,8 +83,8 @@ public class MessageContainer extends Overlay
     public static final long EDIT_REFRESH_WINDOW_MS = 15_000L;
     /** RuneLite's default game-message highlight (ChatColorConfig #EF1020), used when unconfigured */
     private static final Color RUNELITE_HIGHLIGHT_COLOR = new Color(0xEF, 0x10, 0x20);
-    /** parseRich pushes a new line on <br>, which would corrupt an in-place rebuild */
-    private static final Pattern BR_TAG_PATTERN = Pattern.compile("(?i)<br>");
+    /** parseRich pushes a new line on <br> and <n>, which would corrupt an in-place rebuild */
+    private static final Pattern BR_TAG_PATTERN = Pattern.compile("(?i)<(br|n)>");
 
     @Getter @Setter private int maxLines = DEFAULT_MAX_LINES;
 
@@ -1006,6 +1006,8 @@ public class MessageContainer extends Overlay
                 } else if (tagLower.equals("br") || tagLower.equals("n")) {
                     if (out.getSegs().isEmpty())
                         out.getSegs().add(new TextSegment("", cur));
+                    // The caller only types the last line; filters and menus need it on every one
+                    out.setType(type);
                     pushRich(out);
                     out = new RichLine();
                     // Continuation lines share the first line's timestamp so per-line
@@ -1058,9 +1060,10 @@ public class MessageContainer extends Overlay
     }
 
     /**
-     * Checks that the visible text of a composed line starts with "sender: ", using the
-     * same tag rules as parseRich (col/img/br are invisible, lt/gt decode to chars, and
-     * unknown tags render literally so they fail the match - names never contain '<').
+     * Checks that the visible text of a composed line starts with "sender: ". Follows the
+     * main tag rules of parseRich (col/img/br are invisible, lt/gt decode to chars); other
+     * tags (including at/nbh/n, which parseRich also handles) fail the match, which is fine
+     * because names never contain '<'.
      */
     private static boolean visibleTextStartsWithSender(String s, String sender) {
         String target = sender + ": ";
@@ -1378,6 +1381,10 @@ public class MessageContainer extends Overlay
         copy.setSenderPrefix(source.getSenderPrefix());
         copy.setLiveUpdating(source.isLiveUpdating());
         copy.setTracked(source.isTracked());
+        // A rebuild of a collapsed copy must keep its " (n)" suffix, and later collapses
+        // must find the copies they replace
+        copy.setDuplicateKey(source.getDuplicateKey());
+        copy.setCollapsed(source.isCollapsed());
 
         // Copy segments (they're immutable-ish, safe to share references)
         copy.getSegs().addAll(source.getSegs());

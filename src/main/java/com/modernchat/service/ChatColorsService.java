@@ -13,8 +13,9 @@ import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.awt.Color;
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Service that integrates with RuneLite's Chat Colors settings (the "Chat Color" entry in the
@@ -59,8 +60,10 @@ public class ChatColorsService implements ChatService {
     @Inject private EventBus eventBus;
     @Inject private ModernChatConfig config;
 
-    private final Map<Channel, Color> opaqueColors = new ConcurrentHashMap<>();
-    private final Map<Channel, Color> transparentColors = new ConcurrentHashMap<>();
+    // Replaced whole on refresh, never edited in place, so readers on the render paths
+    // never see a half-built palette
+    private volatile Map<Channel, Color> opaqueColors = Collections.emptyMap();
+    private volatile Map<Channel, Color> transparentColors = Collections.emptyMap();
     // Cached general_UseChatColorsPlugin: colors are resolved per message and for the input
     // line on every frame, so the toggle must not go through the config proxy each time
     private volatile boolean enabled = false;
@@ -76,8 +79,8 @@ public class ChatColorsService implements ChatService {
     public void shutDown() {
         eventBus.unregister(this);
         enabled = false;
-        opaqueColors.clear();
-        transparentColors.clear();
+        opaqueColors = Collections.emptyMap();
+        transparentColors = Collections.emptyMap();
     }
 
     @Subscribe
@@ -131,8 +134,8 @@ public class ChatColorsService implements ChatService {
     }
 
     private void refreshConfig() {
-        opaqueColors.clear();
-        transparentColors.clear();
+        Map<Channel, Color> opaqueColors = new EnumMap<>(Channel.class);
+        Map<Channel, Color> transparentColors = new EnumMap<>(Channel.class);
 
         for (Channel channel : Channel.values()) {
             Color opaque = configManager.getConfiguration(TEXTRECOLOR_GROUP, channel.opaqueKey, Color.class);
@@ -140,6 +143,9 @@ public class ChatColorsService implements ChatService {
             if (opaque != null) opaqueColors.put(channel, opaque);
             if (transparent != null) transparentColors.put(channel, transparent);
         }
+
+        this.opaqueColors = opaqueColors;
+        this.transparentColors = transparentColors;
 
         log.debug("Chat Colors config refreshed: enabled={}, opaqueColors={}, transparentColors={}",
             enabled, opaqueColors.size(), transparentColors.size());

@@ -44,8 +44,8 @@ public class SpamFilterService implements ChatService
     private static final String HAM_CORPUS_FILE = "user_good_corpus.txt";
     // Plain state key (not a ModernChatConfigBase.Field) so profiles never export it
     private static final String IMPORT_NOTICE_SHOWN_KEY = "spamFilterImportNoticeShown";
-    // Runs on every incoming message, for both the spam and the ham list
     private static final String BYTE_ORDER_MARK = "\uFEFF";
+    // Runs on every incoming message, for both the spam and the ham list
     private static final Pattern SCORE_SUFFIX = Pattern.compile("\\s*\\([0-9.]+\\)$");
 
     @Inject private ConfigManager configManager;
@@ -69,6 +69,10 @@ public class SpamFilterService implements ChatService
     {
         private final List<String> entries = new CopyOnWriteArrayList<>();
         private final Set<String> index = ConcurrentHashMap.newKeySet();
+        // Bumped for every snapshot taken to save (under the service lock) and the newest
+        // one written (under saveLock), so an older snapshot never overwrites a newer file
+        private long version;
+        private long writtenVersion;
 
         boolean contains(String entry) {
             return index.contains(entry);
@@ -298,11 +302,11 @@ public class SpamFilterService implements ChatService
     }
 
     public List<String> getSpamCorpus() {
-        return spam.entries;
+        return Collections.unmodifiableList(spam.entries);
     }
 
     public List<String> getHamCorpus() {
-        return ham.entries;
+        return Collections.unmodifiableList(ham.entries);
     }
 
     /**
@@ -347,18 +351,31 @@ public class SpamFilterService implements ChatService
 
         int spamAdded;
         int hamAdded;
+        List<String> spamSnapshot = null;
+        List<String> hamSnapshot = null;
+        long spamVersion = 0;
+        long hamVersion = 0;
         synchronized (this) {
             spamAdded = spam.addAll(spamEntries);
             hamAdded = ham.addAll(hamEntries);
+            // Snapshots are taken under the lock so they are ordered against queued saves
+            if (spamAdded > 0) {
+                spamSnapshot = new ArrayList<>(spam.entries);
+                spamVersion = ++spam.version;
+            }
+            if (hamAdded > 0) {
+                hamSnapshot = new ArrayList<>(ham.entries);
+                hamVersion = ++ham.version;
+            }
         }
 
         // written outside the lock for the same reason, and before returning so a failed
         // save reaches the player instead of a result the disk does not match
-        if (spamAdded > 0) {
-            writeCorpus(spamCorpusFile, spam.entries);
+        if (spamSnapshot != null) {
+            writeCorpus(spamCorpusFile, spam, spamSnapshot, spamVersion);
         }
-        if (hamAdded > 0) {
-            writeCorpus(hamCorpusFile, ham.entries);
+        if (hamSnapshot != null) {
+            writeCorpus(hamCorpusFile, ham, hamSnapshot, hamVersion);
         }
 
         log.debug("Imported {} spam and {} ham entries from {}", spamAdded, hamAdded, sourceDir);
@@ -402,20 +419,24 @@ public class SpamFilterService implements ChatService
         return new ArrayList<>(entries);
     }
 
-    /** Marking runs from menu clicks on the client thread, which must never touch the disk. */
+    /**
+     * Marking runs from menu clicks on the client thread, which must never touch the disk.
+     * Callers hold the service lock, which orders the snapshot versions.
+     */
     private void saveCorpusLater(Filepath file, Corpus corpus) {
         // Copied now: a plugin restart clears the live list before this save runs
         final List<String> snapshot = new ArrayList<>(corpus.entries);
+        final long version = ++corpus.version;
         executor.execute(() -> {
             try {
-                writeCorpus(file, snapshot);
+                writeCorpus(file, corpus, snapshot, version);
             } catch (IOException e) {
                 log.error("Failed to save corpus file: {}", file, e);
             }
         });
     }
 
-    private void writeCorpus(Filepath file, List<String> entries) throws IOException {
+    private void writeCorpus(Filepath file, Corpus corpus, List<String> entries, long version) throws IOException {
         if (file == null) {
             return; // data folder unavailable, keep the in-memory list only
         }
@@ -426,8 +447,12 @@ public class SpamFilterService implements ChatService
         }
 
         synchronized (saveLock) {
+            // A newer snapshot already reached the disk; writing this one would undo it
+            if (version <= corpus.writtenVersion)
+                return;
             ensureDir(file.getParent());
             FilepathUtil.writeAtomic(file, sb.toString());
+            corpus.writtenVersion = version;
         }
     }
 

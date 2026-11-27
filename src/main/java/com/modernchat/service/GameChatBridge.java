@@ -88,7 +88,7 @@ public class GameChatBridge implements ChatService
     private int restoreChatboxMode = UNSET;
     private int appliedChatboxMode = UNSET;
     private int restoreChatView = UNSET;
-    private Widget suppressedChatDisplay;
+    private boolean chatDisplaySuppressed;
 
     // Private message prompt the player is composing in (client thread), and the target it
     // is confirmed open for (read on the AWT thread when the player presses Enter)
@@ -381,13 +381,16 @@ public class GameChatBridge implements ChatService
         if (chatDisplay == null || chatDisplay.isSelfHidden())
             return;
         chatDisplay.setHidden(true);
-        suppressedChatDisplay = chatDisplay;
+        chatDisplaySuppressed = true;
     }
 
     private void restoreScriptState() {
-        if (suppressedChatDisplay != null) {
-            suppressedChatDisplay.setHidden(false);
-            suppressedChatDisplay = null;
+        if (chatDisplaySuppressed) {
+            chatDisplaySuppressed = false;
+            // Looked up again rather than kept: widget references go stale across rebuilds
+            Widget chatDisplay = client.getWidget(InterfaceID.Chatbox.CHATDISPLAY);
+            if (chatDisplay != null)
+                chatDisplay.setHidden(false);
         }
 
         if (restoreChatboxMode != UNSET) {

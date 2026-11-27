@@ -106,9 +106,12 @@ public class MessageHistoryChatFeature extends AbstractChatFeature<MessageHistor
         super.shutDown(fullShutdown);
         keyManager.unregisterKeyListener(this);
         resetNavState();
-        saveHistory();
-        history.clear();
-        historyLoaded = false;
+        // History lives on the client thread (see onSubmitHistoryEvent)
+        clientThread.invoke(() -> {
+            saveHistory();
+            history.clear();
+            historyLoaded = false;
+        });
     }
 
     @Override
@@ -167,7 +170,9 @@ public class MessageHistoryChatFeature extends AbstractChatFeature<MessageHistor
 
     @Subscribe
     public void onChatboxInput(ChatboxInput ev) {
-        addHistory(ev.getValue());
+        // The game strips its "/" friends chat prefix; only a slash the player typed marks a command
+        String value = ev.getValue();
+        addHistory(value != null && commandsChatFeature.isEnabled() ? commandsChatFeature.withTypedSlash(value) : value);
     }
 
     @Subscribe
@@ -193,20 +198,13 @@ public class MessageHistoryChatFeature extends AbstractChatFeature<MessageHistor
         String msg = Text.removeTags(text).trim();
         if (msg.isEmpty()) return;
 
-        if (commandsChatFeature.isEnabled()) {
+        if (commandsChatFeature.isEnabled() && msg.startsWith("/")) {
             int commandIndex = msg.indexOf(' ');
-            if (commandIndex != -1) {
-                String cmd = msg.substring(0, commandIndex);
-                if (commandsChatFeature.isCommandEnabled(cmd.startsWith("/") ? cmd : "/" + cmd)) {
-                    // Skip slash commands if configured
-                    if (!config.featureMessageHistory_IncludeCommands()) {
-                        resetNavState(); // still reset after a send
-                        return;
-                    }
-
-                    // Ensure it starts with a slash (client trims '/' from messages)
-                    if (!msg.startsWith("/"))
-                        msg = "/" + msg;
+            if (commandIndex != -1 && commandsChatFeature.isCommandEnabled(msg.substring(0, commandIndex))) {
+                // Skip slash commands if configured
+                if (!config.featureMessageHistory_IncludeCommands()) {
+                    resetNavState(); // still reset after a send
+                    return;
                 }
             }
         }
@@ -311,8 +309,10 @@ public class MessageHistoryChatFeature extends AbstractChatFeature<MessageHistor
     }
 
     public void clearHistoryStack() {
-        history.clear();
-        saveHistory();
+        clientThread.invoke(() -> {
+            history.clear();
+            saveHistory();
+        });
     }
 
     private void resetNavState() {
