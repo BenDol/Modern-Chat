@@ -56,7 +56,6 @@ public class MessageHistoryChatFeature extends AbstractChatFeature<MessageHistor
     private final List<String> history = new ArrayList<>();
     private int navIndex = -1;
     private String stashedDraft = null; // draft before navigation started
-    private String suppressedInput = null; // one-shot ChatboxInput echo to skip (client thread)
     private volatile boolean historyLoaded = false; // history holds this account's saved list
 
     @Inject private Client client;
@@ -110,7 +109,6 @@ public class MessageHistoryChatFeature extends AbstractChatFeature<MessageHistor
         saveHistory();
         history.clear();
         historyLoaded = false;
-        suppressedInput = null;
     }
 
     @Override
@@ -169,11 +167,6 @@ public class MessageHistoryChatFeature extends AbstractChatFeature<MessageHistor
 
     @Subscribe
     public void onChatboxInput(ChatboxInput ev) {
-        String suppressed = suppressedInput;
-        suppressedInput = null;
-        if (suppressed != null && suppressed.equals(ev.getValue()))
-            return; // echo of a prefix send already recorded with its typed form
-
         addHistory(ev.getValue());
     }
 
@@ -190,13 +183,8 @@ public class MessageHistoryChatFeature extends AbstractChatFeature<MessageHistor
         if (StringUtil.isNullOrEmpty(e.getText()))
             return;
 
-        // History state lives on the client thread; the prefix path posts from AWT
-        clientThread.invoke(() -> {
-            if (e.getSuppressedInput() != null)
-                suppressedInput = e.getSuppressedInput();
-
-            addHistory(e.getText());
-        });
+        // History state lives on the client thread
+        clientThread.invoke(() -> addHistory(e.getText()));
     }
 
     private void addHistory(String text) {

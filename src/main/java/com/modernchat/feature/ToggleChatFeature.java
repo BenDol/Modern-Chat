@@ -173,7 +173,7 @@ public class ToggleChatFeature extends AbstractChatFeature<ToggleChatFeatureConf
 			return;
 
 		// Modern chat only - KeyRemapping's slash-unlock owns the legacy path
-		if (chatProxy.isLegacy() || chatProxy.isCommandMode())
+		if (chatProxy.isLegacy())
 			return;
 
 		// Only seed when the input isn't already taking typed keys; the overlay's
@@ -320,19 +320,13 @@ public class ToggleChatFeature extends AbstractChatFeature<ToggleChatFeatureConf
         }
 
 		if (log.isDebugEnabled()) {
-			log.debug("Toggle key pressed (systemWidgetActive={}, commandMode={}, hidden={}, legacy={})",
-				chatProxy.isSystemWidgetActive(), chatProxy.isCommandMode(), chatProxy.isHidden(), chatProxy.isLegacy());
+			log.debug("Toggle key pressed (systemWidgetActive={}, hidden={}, legacy={})",
+				chatProxy.isSystemWidgetActive(), chatProxy.isHidden(), chatProxy.isLegacy());
 		}
 
 		// Don't toggle when a system widget is active (dialog, "Enter amount:", etc.)
 		// This prevents the deferred toggle from firing after the system input closes.
 		if (chatProxy.isSystemWidgetActive()) {
-			return;
-		}
-
-		if (chatProxy.isCommandMode()) {
-			// Don't toggle chat visibility while in command mode
-			// We cannot consume the input event
 			return;
 		}
 

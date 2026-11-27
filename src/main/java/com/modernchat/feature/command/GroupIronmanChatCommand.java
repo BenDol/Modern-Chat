@@ -1,19 +1,21 @@
 package com.modernchat.feature.command;
 
-import com.modernchat.common.ChatMode;
+import com.modernchat.common.ChatMessageBuilder;
+import com.modernchat.common.NotificationService;
 import com.modernchat.feature.command.CommandsChatFeature.CommandsChatConfig;
-import com.modernchat.service.MessageService;
-import com.modernchat.util.StringUtil;
-import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.events.ChatboxInput;
-import net.runelite.client.util.Text;
 
 import javax.inject.Inject;
 
-@Slf4j
+/**
+ * Holds back /gim and /group. The game only sends to Group Ironman group chat with /g, so
+ * the game reads these as its "/" friends chat prefix, and Modern Chat must not rewrite a message the player
+ * sends. The player is pointed at /g instead. Modern Chat's own input holds them back before
+ * sending (see {@link CommandsChatFeature#holdBackChannelAlias}); this catches the game's chatbox.
+ */
 public class GroupIronmanChatCommand extends AbstractChatCommand {
 
-    @Inject private MessageService messageService;
+    @Inject private NotificationService notificationService;
 
     @Override
     public boolean isEnabled(CommandsChatConfig config) {
@@ -22,27 +24,18 @@ public class GroupIronmanChatCommand extends AbstractChatCommand {
 
     @Override
     public void handleSubmit(String[] args, ChatboxInput ev) {
-        CommandsChatConfig config = feature.getConfig();
-        if (!config.featureCommands_GroupChatEnabled())
+        if (ev == null || !isEnabled(feature.getConfig()))
             return;
 
-        if (ev == null)
-            return;
+        ev.consume(); // RuneLite blanks the message so the game does not send it
+        notifyHeldBack(false);
+    }
 
-        String raw = ev.getValue();
-        if (StringUtil.isNullOrEmpty(raw))
-            return;
-
-        String stripped = Text.removeTags(raw).trim();
-        int space = stripped.indexOf(' ');
-        if (space < 0)
-            return;
-
-        String text = stripped.substring(space + 1).trim();
-        if (text.isEmpty())
-            return;
-
-        ev.consume();
-        messageService.sendStrippedMessage(text, ChatMode.CLAN_GIM, false);
+    void notifyHeldBack(boolean keptInInput) {
+        ChatMessageBuilder notice = new ChatMessageBuilder()
+            .append("Not sent: use /g to talk in Group Ironman group chat.");
+        if (keptInInput)
+            notice.append(" Your message is still in the chat input.");
+        notificationService.pushChatMessage(notice);
     }
 }

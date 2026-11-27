@@ -4,7 +4,6 @@ import com.modernchat.ModernChatConfig;
 import com.modernchat.common.ChatMessageBuilder;
 import com.modernchat.common.ChatProxy;
 import com.modernchat.common.NotificationService;
-import com.modernchat.event.ChatSendLockedEvent;
 import com.modernchat.util.ChatUtil;
 import com.modernchat.util.ClientUtil;
 import com.modernchat.util.StringUtil;
@@ -54,9 +53,6 @@ public class PrivateChatService implements ChatService, KeyListener {
     private volatile String pmTarget = null;
     private volatile String pendingPmTarget = null;
     private volatile String pendingPrefill = null;
-    // Compose window to bring back once the send lock expires; polled on the client thread
-    private volatile String reopenPmTarget = null;
-    private volatile long reopenPmAtMs = 0L;
 
     @Override
     public void startUp() {
@@ -80,7 +76,6 @@ public class PrivateChatService implements ChatService, KeyListener {
         pmTarget = null;
         pendingPmTarget = null;
         pendingPrefill = null;
-        reopenPmTarget = null;
         canShowLockMessage = true;
     }
 
@@ -140,13 +135,6 @@ public class PrivateChatService implements ChatService, KeyListener {
 
     @Subscribe
     public void onPostClientTick(PostClientTick e) {
-        final String reopen = reopenPmTarget;
-        if (reopen != null && System.currentTimeMillis() >= reopenPmAtMs) {
-            reopenPmTarget = null;
-            if (StringUtil.isNullOrEmpty(pmTarget))
-                setPmTarget(reopen);
-        }
-
         if (ClientUtil.isSystemTextEntryActive(client)) {
             // If a system prompt is active, don't open PM interface
             return;
@@ -184,38 +172,12 @@ public class PrivateChatService implements ChatService, KeyListener {
             setPmTarget(null);
     }
 
-    @Subscribe
-    public void onChatSendLockedEvent(ChatSendLockedEvent e) {
-        if (!e.isPrivate())
-            return;
-
-        var lockDelay = Math.max(0, messageService.getSendLockedUntil() - System.currentTimeMillis());
-
-        String lastPmTarget = getPmTarget();
-        cancelPrivateMessage();
-
-        ChatMessageBuilder messageBuilder = new ChatMessageBuilder()
-            .append("You are sending PMs too quickly. Please wait ")
-            .append(Color.RED, String.format(Locale.ROOT, "%.1f", lockDelay / 1000.0))
-            .append(Color.RED, " seconds");
-
-        if (lockDelay < 10000 && !StringUtil.isNullOrEmpty(lastPmTarget)) {
-            messageBuilder.append(" (reopening chat momentarily)");
-            reopenPmAtMs = System.currentTimeMillis() + lockDelay;
-            reopenPmTarget = lastPmTarget;
-        }
-
-        notificationService.pushChatMessage(messageBuilder);
-    }
-
     public void setPmTarget(String pmTarget) {
         this.pmTarget = pmTarget;
         canShowLockMessage = true; // Reset lock message state
     }
 
     public void cancelPrivateMessage() {
-        reopenPmTarget = null;
-
         String lastPmTarget = getPmTarget();
         if (lastPmTarget == null || lastPmTarget.isEmpty()) {
             return;

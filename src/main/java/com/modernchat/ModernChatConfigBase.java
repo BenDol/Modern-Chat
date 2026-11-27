@@ -70,8 +70,6 @@ public interface ModernChatConfigBase extends
         String featureRedesign_GameTabEnabled = "featureRedesign_GameTabEnabled";
         String featureRedesign_TradeTabEnabled = "featureRedesign_TradeTabEnabled";
         String featureRedesign_ShowTabIcons = "featureRedesign_ShowTabIcons";
-        String featureRedesign_ChannelPrefixes = "featureRedesign_ChannelPrefixes";
-        String featureRedesign_ChannelPrefixesExtended = "featureRedesign_ChannelPrefixesExtended";
         String featureRedesign_RenderBehindInterfaces = "featureRedesign_RenderBehindInterfaces";
         String featureRedesign_FrontWhileTyping = "featureRedesign_FrontWhileTyping";
 
@@ -219,6 +217,7 @@ public interface ModernChatConfigBase extends
         String featureCommands_WhisperEnabled = "featureCommands_WhisperEnabled";
         String featureCommands_PrivateMessageEnabled = "featureCommands_PrivateMessageEnabled";
         String featureCommands_GroupChatEnabled = "featureCommands_GroupChatEnabled";
+        String featureCommands_ChannelAliasesEnabled = "featureCommands_ChannelAliasesEnabled";
 
         // Message history
         String featureMessageHistory_Enabled = "featureMessageHistory_Enabled";
@@ -266,8 +265,6 @@ public interface ModernChatConfigBase extends
         FEATURE_REDESIGN_GAME_TAB_ENABLED(Keys.featureRedesign_GameTabEnabled, Kind.BOOL, ModernChatConfigBase::featureRedesign_GameTabEnabled),
         FEATURE_REDESIGN_TRADE_TAB_ENABLED(Keys.featureRedesign_TradeTabEnabled, Kind.BOOL, ModernChatConfigBase::featureRedesign_TradeTabEnabled),
         FEATURE_REDESIGN_SHOW_TAB_ICONS(Keys.featureRedesign_ShowTabIcons, Kind.BOOL, ModernChatConfigBase::featureRedesign_ShowTabIcons),
-        FEATURE_REDESIGN_CHANNEL_PREFIXES(Keys.featureRedesign_ChannelPrefixes, Kind.BOOL, ModernChatConfigBase::featureRedesign_ChannelPrefixes),
-        FEATURE_REDESIGN_CHANNEL_PREFIXES_EXTENDED(Keys.featureRedesign_ChannelPrefixesExtended, Kind.BOOL, ModernChatConfigBase::featureRedesign_ChannelPrefixesExtended),
         FEATURE_REDESIGN_RENDER_BEHIND_INTERFACES(Keys.featureRedesign_RenderBehindInterfaces, Kind.BOOL, ModernChatConfigBase::featureRedesign_RenderBehindInterfaces),
         FEATURE_REDESIGN_FRONT_WHILE_TYPING(Keys.featureRedesign_FrontWhileTyping, Kind.BOOL, ModernChatConfigBase::featureRedesign_FrontWhileTyping),
 
@@ -412,6 +409,7 @@ public interface ModernChatConfigBase extends
         CMD_WHISPER(Keys.featureCommands_WhisperEnabled, Kind.BOOL, ModernChatConfigBase::featureCommands_WhisperEnabled),
         CMD_PM(Keys.featureCommands_PrivateMessageEnabled, Kind.BOOL, ModernChatConfigBase::featureCommands_PrivateMessageEnabled),
         CMD_GROUP(Keys.featureCommands_GroupChatEnabled, Kind.BOOL, ModernChatConfigBase::featureCommands_GroupChatEnabled),
+        CMD_CHANNEL_ALIASES(Keys.featureCommands_ChannelAliasesEnabled, Kind.BOOL, ModernChatConfigBase::featureCommands_ChannelAliasesEnabled),
 
         // ---- Message history ----
         HIST_ENABLED(Keys.featureMessageHistory_Enabled, Kind.BOOL, ModernChatConfigBase::featureMessageHistory_Enabled),
@@ -577,8 +575,6 @@ public interface ModernChatConfigBase extends
         @Override public boolean featureRedesign_GameTabEnabled() { return getBool(Keys.featureRedesign_GameTabEnabled, DEFAULTS.featureRedesign_GameTabEnabled()); }
         @Override public boolean featureRedesign_TradeTabEnabled() { return getBool(Keys.featureRedesign_TradeTabEnabled, DEFAULTS.featureRedesign_TradeTabEnabled()); }
         @Override public boolean featureRedesign_ShowTabIcons() { return getBool(Keys.featureRedesign_ShowTabIcons, DEFAULTS.featureRedesign_ShowTabIcons()); }
-        @Override public boolean featureRedesign_ChannelPrefixes() { return getBool(Keys.featureRedesign_ChannelPrefixes, DEFAULTS.featureRedesign_ChannelPrefixes()); }
-        @Override public boolean featureRedesign_ChannelPrefixesExtended() { return getBool(Keys.featureRedesign_ChannelPrefixesExtended, DEFAULTS.featureRedesign_ChannelPrefixesExtended()); }
         @Override public boolean featureRedesign_RenderBehindInterfaces() { return getBool(Keys.featureRedesign_RenderBehindInterfaces, DEFAULTS.featureRedesign_RenderBehindInterfaces()); }
         @Override public boolean featureRedesign_FrontWhileTyping() { return getBool(Keys.featureRedesign_FrontWhileTyping, DEFAULTS.featureRedesign_FrontWhileTyping()); }
 
@@ -726,6 +722,7 @@ public interface ModernChatConfigBase extends
         @Override public boolean featureCommands_WhisperEnabled() { return getBool(Keys.featureCommands_WhisperEnabled, DEFAULTS.featureCommands_WhisperEnabled()); }
         @Override public boolean featureCommands_PrivateMessageEnabled() { return getBool(Keys.featureCommands_PrivateMessageEnabled, DEFAULTS.featureCommands_PrivateMessageEnabled()); }
         @Override public boolean featureCommands_GroupChatEnabled() { return getBool(Keys.featureCommands_GroupChatEnabled, DEFAULTS.featureCommands_GroupChatEnabled()); }
+        @Override public boolean featureCommands_ChannelAliasesEnabled() { return getBool(Keys.featureCommands_ChannelAliasesEnabled, DEFAULTS.featureCommands_ChannelAliasesEnabled()); }
 
         // Message history
         @Override public boolean featureMessageHistory_Enabled() { return getBool(Keys.featureMessageHistory_Enabled, DEFAULTS.featureMessageHistory_Enabled()); }

@@ -41,6 +41,7 @@ public class CommandsChatFeature extends AbstractChatFeature<CommandsChatFeature
         boolean featureCommands_WhisperEnabled();
         boolean featureCommands_PrivateMessageEnabled();
         boolean featureCommands_GroupChatEnabled();
+        boolean featureCommands_ChannelAliasesEnabled();
     }
 
     public interface ChatCommandHandler extends KeyListener {
@@ -58,17 +59,18 @@ public class CommandsChatFeature extends AbstractChatFeature<CommandsChatFeature
     @Inject private WhisperChatCommand whisperChatCommand;
     @Inject private PrivateMessageChatCommand privateMessageChatCommand;
     @Inject private GroupIronmanChatCommand groupIronmanChatCommand;
+    @Inject private ChannelAliasChatCommand channelAliasChatCommand;
 
     @Inject @Getter private Client client;
     @Inject @Getter private ClientThread clientThread;
     @Inject @Getter private PrivateChatService privateChatService;
     @Inject @Getter private ChatProxy chatProxy;
 
-    // Written from the client thread and the AWT thread (channel prefix sends)
     @Getter @Setter
-    private volatile String lastChatInput;
+    private String lastChatInput;
 
-    // "command" -> handler(args); read from the AWT thread via isCommandEnabled
+    // "command" -> handler(args)
+    // Read on the key thread when Modern Chat submits (MessageService, isCommandEnabled)
     private final Map<String, ChatCommandHandler> commandHandlers = new ConcurrentHashMap<>();
 
     @Inject
@@ -85,6 +87,7 @@ public class CommandsChatFeature extends AbstractChatFeature<CommandsChatFeature
             @Override public boolean featureCommands_WhisperEnabled() { return cfg.featureCommands_WhisperEnabled(); }
             @Override public boolean featureCommands_PrivateMessageEnabled() { return cfg.featureCommands_PrivateMessageEnabled(); }
             @Override public boolean featureCommands_GroupChatEnabled() { return cfg.featureCommands_GroupChatEnabled(); }
+            @Override public boolean featureCommands_ChannelAliasesEnabled() { return cfg.featureCommands_ChannelAliasesEnabled(); }
         };
     }
 
@@ -126,10 +129,16 @@ public class CommandsChatFeature extends AbstractChatFeature<CommandsChatFeature
         commandHandlers.put("pm", privateMessageChatCommand);
         commandHandlers.put("private", new ChatCommandLink("pm"));
 
-        // /g send to Group Ironman group chat
-        commandHandlers.put("g", groupIronmanChatCommand);
-        commandHandlers.put("gim", new ChatCommandLink("g"));
-        commandHandlers.put("group", new ChatCommandLink("g"));
+        // /gim and /group are held back (the game's own /g sends to group chat)
+        commandHandlers.put("gim", groupIronmanChatCommand);
+        commandHandlers.put("group", new ChatCommandLink("gim"));
+
+        // Channel word aliases (/clan, /say, ...) are held back too (the game has no prefix for them)
+        final String aliasCommand = "clan";
+        commandHandlers.put(aliasCommand, channelAliasChatCommand);
+        ChannelAliasChatCommand.aliases().stream()
+            .filter(alias -> !alias.equals(aliasCommand))
+            .forEach(alias -> commandHandlers.put(alias, new ChatCommandLink(aliasCommand)));
     }
 
     private void shutDownCommandHandlers() {
@@ -206,6 +215,32 @@ public class CommandsChatFeature extends AbstractChatFeature<CommandsChatFeature
         } catch (Exception ex) {
             log.warn("Chat command '{}' failed", handler.getClass().getSimpleName(), ex);
         }
+    }
+
+    /**
+     * When the text starts with a channel alias the game has no prefix for (/gim, /group,
+     * /clan, /say, ...) and that check is on, tells the player which prefix to use and returns
+     * true: the caller must not send it (see {@link GroupIronmanChatCommand} and
+     * {@link ChannelAliasChatCommand}).
+     */
+    public boolean holdBackChannelAlias(String raw) {
+        if (!isEnabled())
+            return false;
+
+        final Pair<ChatCommandHandler, String[]> pair = getCommandHandler(raw);
+        if (pair == null || !pair.getLeft().isEnabled(config))
+            return false;
+
+        final ChatCommandHandler handler = pair.getLeft();
+        if (handler == groupIronmanChatCommand) {
+            groupIronmanChatCommand.notifyHeldBack(true);
+            return true;
+        }
+        if (handler == channelAliasChatCommand) {
+            channelAliasChatCommand.notifyHeldBack(raw, true);
+            return true;
+        }
+        return false;
     }
 
     private Pair<ChatCommandHandler, String[]> getCommandHandler(String raw) {

@@ -316,32 +316,6 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     }
 
     @ConfigItem(
-        keyName = Keys.featureRedesign_ChannelPrefixes,
-        name = "Channel Prefixes",
-        description = "Support vanilla chat-input channel prefixes in the input box " +
-                      "(e.g. /p public, / friends, // clan, /// guest, //// group, /@c to also switch channel)",
-        position = 17,
-        section = modernChatSection
-    )
-    @Override
-    default boolean featureRedesign_ChannelPrefixes() {
-        return true;
-    }
-
-    @ConfigItem(
-        keyName = Keys.featureRedesign_ChannelPrefixesExtended,
-        name = "Extended Channel Prefixes",
-        description = "Also accept extra word aliases (/s, /say, /public, /cc, /fc, /clan, /guest, /gim, /group). " +
-                      "These differ from vanilla routing: the vanilla client sends them verbatim to the friends channel",
-        position = 18,
-        section = modernChatSection
-    )
-    @Override
-    default boolean featureRedesign_ChannelPrefixesExtended() {
-        return false;
-    }
-
-    @ConfigItem(
         keyName = Keys.featureRedesign_RenderBehindInterfaces,
         name = "Render Behind Interfaces",
         description = "Draw the chat behind game interfaces such as the bank, matching the vanilla chatbox behavior",
@@ -1979,14 +1953,26 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
 
     @ConfigItem(
         keyName = "featureCommands_GroupChatEnabled",
-        name = "Group Chat Enabled",
-        description = "Enable the /g (aliases /gim, /group) command to send a message to Group Ironman group chat from any tab",
+        name = "Catch /gim and /group",
+        description = "Hold back messages starting with /gim or /group, which the game would send to friends chat. Use the game's /g to talk in Group Ironman group chat from any tab",
         position = 4,
         section = commandsSection
     )
     @Override
     default boolean featureCommands_GroupChatEnabled() {
         return true;
+    }
+
+    @ConfigItem(
+        keyName = Keys.featureCommands_ChannelAliasesEnabled,
+        name = "Catch channel word aliases",
+        description = "Hold back messages starting with /s, /say, /public, /cc, /fc, /clan or /guest, which the game would send to friends chat. Use the game's /p, /f, // or /// prefixes instead",
+        position = 5,
+        section = commandsSection
+    )
+    @Override
+    default boolean featureCommands_ChannelAliasesEnabled() {
+        return false;
     }
 
     /* ------------ Feature: Message History ------------ */

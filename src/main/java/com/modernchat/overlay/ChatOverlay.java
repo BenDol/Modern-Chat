@@ -4,7 +4,6 @@ import com.modernchat.ModernChatConfig;
 import com.modernchat.common.ChatProxy;
 import com.modernchat.event.ChatPrivateMessageSentEvent;
 import com.modernchat.feature.ToggleChatFeature;
-import com.modernchat.feature.command.CommandsChatFeature;
 import com.modernchat.common.ChatMessageBuilder;
 import com.modernchat.common.ChatMode;
 import com.modernchat.common.FontStyle;
@@ -28,15 +27,17 @@ import com.modernchat.event.DialogOptionsOpenedEvent;
 import com.modernchat.event.ModernChatVisibilityChangeEvent;
 import com.modernchat.event.NavigateHistoryEvent;
 import com.modernchat.event.SetPeekSourceEvent;
-import com.modernchat.event.SubmitHistoryEvent;
 import com.modernchat.event.TabChangeEvent;
 import com.modernchat.event.TabClosedEvent;
 import com.modernchat.service.FilterService;
 import com.modernchat.service.FontService;
+import com.modernchat.service.GameChatBridge;
 import com.modernchat.service.ImageService;
 import com.modernchat.service.MessageService;
 import com.modernchat.service.RsnHiderService;
+import com.modernchat.service.MessageService.SubmitResult;
 import com.modernchat.service.SpamFilterService;
+import com.modernchat.util.CanvasDrag;
 import com.modernchat.util.ChatUtil;
 import com.modernchat.util.ClientUtil;
 import com.modernchat.util.MathUtil;
@@ -61,12 +62,9 @@ import net.runelite.api.ScriptID;
 import net.runelite.api.clan.ClanID;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.ClientTick;
-import net.runelite.api.events.CommandExecuted;
 import net.runelite.api.events.MenuOpened;
-import net.runelite.api.events.ScriptCallbackEvent;
 import net.runelite.api.events.ScriptPostFired;
 import net.runelite.api.events.VarClientStrChanged;
-import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.Widget;
@@ -75,7 +73,6 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.Keybind;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
-import net.runelite.client.events.ChatboxInput;
 import net.runelite.client.input.KeyListener;
 import net.runelite.client.input.KeyManager;
 import net.runelite.client.input.MouseListener;
@@ -143,6 +140,7 @@ public class ChatOverlay extends OverlayPanel
     @Inject private NotificationService notificationService;
     @Inject private FilterService filterService;
     @Inject private MessageService messageService;
+    @Inject private GameChatBridge gameChatBridge;
     @Inject private ImageService imageService;
     @Inject private SpamFilterService spamFilterService;
     @Inject private RsnHiderService rsnHiderService;
@@ -150,8 +148,6 @@ public class ChatOverlay extends OverlayPanel
     @Inject private Provider<MessageContainer> messageContainerProvider;
     @Inject @Getter private ChannelFilterState channelFilterState;
     @Inject private Provider<ChatProxy> chatProxyProvider;
-    // Provider breaks the Guice cycle CommandsChatFeature -> ChatProxy -> ChatOverlay
-    @Inject private Provider<CommandsChatFeature> commandsChatFeatureProvider;
     @Inject private ModernChatConfig mainConfig;
 
     private ChatOverlayConfig config;
@@ -161,17 +157,12 @@ public class ChatOverlay extends OverlayPanel
     @Getter private final Map<String, Integer> suggestedOrder = new ConcurrentHashMap<>();
     // Rendered on the client thread, reordered from AWT mouse and key handlers
     @Getter private final List<Tab> tabOrder = new CopyOnWriteArrayList<>();
+    // Read on the client thread to drive the private message prompt (GameChatBridge)
     @Getter private volatile Tab activeTab = null;
     @Getter private final Map<String, Tab> tabsByKey = new ConcurrentHashMap<>();
     @Getter private final Map<ChatMode, String> defaultTabNames = new ConcurrentHashMap<>();
     private final Rectangle tabsBarBounds = new Rectangle();
     @Getter private int lastTabBarHeight = 0;
-    // Written on the client thread but read and cleared from the AWT key threads
-    // (InputKeys, ToggleChatFeature via ChatProxy), so both need safe publication
-    @Getter private volatile boolean commandMode;
-    // Set the tick we decide to enter command mode; commandMode itself only flips at tick
-    // end alongside showLegacyChat, so a same-tick hideLegacyChat can't clear it first
-    private volatile boolean pendingCommandMode;
 
     @Getter private final Map<String, MessageContainer> messageContainers = new ConcurrentHashMap<>();
     @Getter private final Map<String, MessageContainer> privateContainers = new ConcurrentHashMap<>();
@@ -214,13 +205,6 @@ public class ChatOverlay extends OverlayPanel
     private volatile boolean syncingInput = false;
     // Metrics of the input font from the last render, for caret hit-tests on the AWT mouse thread
     private volatile FontMetrics inputFontMetrics = null;
-
-    // Sticky channel prefix target when no tab exists for the channel; cleared on tab select
-    @Nullable private volatile ChatMode inputModeOverride = null;
-    // Cached vanilla "Chatbox Mode - Set Automatically" setting (varbit, read on client thread)
-    private volatile boolean chatboxModeAutoset = false;
-    // Refreshed each game tick; channel prefixes are parsed on the AWT key thread
-    private volatile boolean groupIronman = false;
 
     // Selection state
     private int selStart = 0;
@@ -412,15 +396,13 @@ public class ChatOverlay extends OverlayPanel
         refreshTabs();
 
         ChatProxy chatProxy = chatProxyProvider.get();
-        clientThread.invoke(() -> {
-            chatboxModeAutoset = client.getVarbitValue(VarbitID.OPTION_CHATBOX_MODE_AUTOSET) != 0;
-            setHidden(config.isStartHidden());
-        });
+        clientThread.invoke(() -> setHidden(config.isStartHidden()));
         clientThread.invokeAtTickEnd(() -> selectTab(config.getDefaultChatMode()));
     }
 
     public void shutDown() {
         clientThread.invoke(() -> {
+            gameChatBridge.syncPrivatePrompt(null);
             showLegacyChat(true);
             resetChatbox(true);
         });
@@ -455,10 +437,7 @@ public class ChatOverlay extends OverlayPanel
         tintedFilterIcon = null;
         tintedFilterIconSource = null;
         tintedFilterIconColor = null;
-        commandMode = false;
-        pendingCommandMode = false;
         syncingInput = false;
-        inputModeOverride = null;
 
         resizePanel.shutDown();
         overlayManager.remove(resizePanel);
@@ -1449,9 +1428,6 @@ public class ChatOverlay extends OverlayPanel
             return;
         }
 
-        // Selecting a tab supersedes any sticky channel prefix override
-        inputModeOverride = null;
-
         t.setUnread(0);
 
         // Handle "All" tab
@@ -1558,15 +1534,6 @@ public class ChatOverlay extends OverlayPanel
     }
 
     public Color getInputPrefixColor() {
-        // A sticky channel override is an explicit routing indicator, so its color wins
-        // regardless of the input color mode
-        ChatMode override = getActiveInputModeOverride();
-        if (override != null && messageContainer != null) {
-            Color overrideColor = messageContainer.getTextColor(override);
-            if (overrideColor != null)
-                return overrideColor;
-        }
-
         InputColorMode mode = config.getInputColorMode();
         if (mode != InputColorMode.PREFIX && mode != InputColorMode.BOTH)
             return config.getInputPrefixColor();
@@ -1582,10 +1549,7 @@ public class ChatOverlay extends OverlayPanel
 
         // Same routing indicator as the prefix: show the channel the text will go to
         final MessageContainer container = messageContainer;
-        final ChatMode override = getActiveInputModeOverride();
-        Color textColor = null;
-        if (container != null)
-            textColor = override != null ? container.getTextColor(override) : container.getTextColor();
+        Color textColor = container != null ? container.getTextColor() : null;
         return textColor != null ? textColor : config.getInputTextColor();
     }
 
@@ -1615,28 +1579,6 @@ public class ChatOverlay extends OverlayPanel
     }
 
     @Subscribe
-    private void onScriptCallbackEvent(ScriptCallbackEvent event) {
-        if (commandMode) {
-            if (event.getEventName().equals("chatDefaultReturn")) {
-                commandMode = false;
-                clientThread.invoke(() -> hideLegacyChat());
-            }
-        }
-    }
-
-    @Subscribe
-    public void onCommandExecuted(CommandExecuted e) {
-        log.debug("Command executed: {} (commandMode={})", e.getCommand(), commandMode);
-        // A :: command submitted in the legacy chat fires CommandExecuted but never
-        // ChatboxInput or chatDefaultReturn, so command mode must exit here or the
-        // legacy chat stays showing and the toggle key stops working
-        if (commandMode) {
-            commandMode = false;
-            clientThread.invoke(() -> hideLegacyChat());
-        }
-    }
-
-    @Subscribe
     public void onVarClientStrChanged(VarClientStrChanged e) {
         if (e.getIndex() == VarClientID.CHATINPUT && !syncingInput) {
             // keep the legacy chat input in sync, if the text matches it will be ignored
@@ -1645,13 +1587,9 @@ public class ChatOverlay extends OverlayPanel
     }
 
     @Subscribe
-    public void onVarbitChanged(VarbitChanged e) {
-        if (e.getVarbitId() == VarbitID.OPTION_CHATBOX_MODE_AUTOSET)
-            chatboxModeAutoset = e.getValue() != 0;
-    }
-
-    @Subscribe
     public void onClientTick(ClientTick tick) {
+        gameChatBridge.syncPrivatePrompt(getPrivatePromptTarget());
+
         // While legacy chat is showing (bank search, GE search, dialogs, etc.) the
         // chatbox must stay at default size so the game's fixed-width children render
         // without overflowing. resetChatbox(true) in showLegacyChat sets that up; this
@@ -1672,14 +1610,6 @@ public class ChatOverlay extends OverlayPanel
             case ScriptID.CHAT_TEXT_INPUT_REBUILD:
                 resizeChatbox(desiredChatWidth, desiredChatHeight);
                 break;
-        }
-    }
-
-    @Subscribe
-    public void onChatboxInput(ChatboxInput e) {
-        if (commandMode) {
-            commandMode = false;
-            clientThread.invoke(() -> hideLegacyChat());
         }
     }
 
@@ -1912,8 +1842,6 @@ public class ChatOverlay extends OverlayPanel
     }
 
     public void inputTick() {
-        groupIronman = ClientUtil.isGroupIronman(client);
-
         if (inputFocused) {
             long now = System.currentTimeMillis();
             if (now - lastBlinkMs > 500) {
@@ -2014,17 +1942,6 @@ public class ChatOverlay extends OverlayPanel
     }
 
     private String getPlayerPrefix() {
-        final String namePrefix = getNamePrefix();
-
-        // Surface a sticky channel override that has no tab to reflect it
-        ChatMode override = getActiveInputModeOverride();
-        if (override != null)
-            return "[" + defaultTabNames.getOrDefault(override, override.name()) + "] " + namePrefix;
-
-        return namePrefix;
-    }
-
-    private String getNamePrefix() {
         // RSN Hider rewrites the legacy input widget but skips it while hidden,
         // so mirror its custom name here to avoid leaking the real name
         String customRsnPrefix = rsnHiderService.getCustomRsnPrefix();
@@ -2065,9 +1982,6 @@ public class ChatOverlay extends OverlayPanel
         }
 
         this.hidden = hidden;
-
-        if (commandMode && !hidden)
-            commandMode = false;
 
         if (hidden) {
             unfocusInput();
@@ -2173,12 +2087,16 @@ public class ChatOverlay extends OverlayPanel
         return activeTab != null && activeTab.isReadOnly();
     }
 
-    private void commitInput() {
+    private SubmitResult commitInput() {
         final String text = getInputText();
+        SubmitResult result = SubmitResult.HANDLED;
         if (!text.trim().isEmpty()) {
             Player player = client.getLocalPlayer();
             if (player != null)
-                sendMessage(text);
+                result = messageService.submit(text, getCurrentMode(), getCurrentTarget(), this::restoreUnsentInput);
+
+            if (result == SubmitResult.RETAINED)
+                return result; // keep the text so the player can try again
 
             if (messageContainer != null) {
                 messageContainer.setUserScrolled(false);
@@ -2188,10 +2106,42 @@ public class ChatOverlay extends OverlayPanel
             }
         }
 
+        // A message handed to the game is loaded into the game's input when its key
+        // script runs, so clearing ours here can't race the send
         inputBuf.setLength(0);
         caret = 0;
         inputScrollPx = 0;
         clearSelection(); // ensure selection cleared after send
+        return result;
+    }
+
+    /**
+     * Puts a message the game did not send back into the input.
+     * Called on the client thread.
+     *
+     * @return whether the text is back in the input
+     */
+    private boolean restoreUnsentInput(String text) {
+        if (!isEnabled())
+            return false;
+        // Never overwrite something the player has started typing since
+        boolean restored = getInputText().isEmpty();
+        if (restored)
+            setInputText(text, true);
+        if (hidden)
+            setHidden(false);
+        focusInput();
+        return restored;
+    }
+
+    /**
+     * The player whose private tab is being typed in, while Modern Chat owns the chat;
+     * the game's private message prompt is held open for them so Enter can send.
+     */
+    private @Nullable String getPrivatePromptTarget() {
+        if (!isEnabled() || hidden || !inputFocused || legacyShowing || !ChatUtil.LEGACY_CHAT_CONCEALED.get())
+            return null;
+        return getCurrentTarget();
     }
 
     public boolean submitInput(KeyEvent e) {
@@ -2204,14 +2154,20 @@ public class ChatOverlay extends OverlayPanel
             return false;
         }
 
-        commitInput();
+        final SubmitResult result = commitInput();
+        if (result == SubmitResult.RETAINED) {
+            e.consume(); // keep the chat open with the unsent text
+            return true;
+        }
 
         if (!mainConfig.featureToggle_Enabled() || !mainConfig.featureToggle_AutoHideOnSend()) {
             unfocusInput();
             if (!mainConfig.featureToggle_Enabled()) {
                 eventBus.post(new ChatToggleEvent(true));
             }
-            e.consume();
+            // A handed-off message is sent by the game when this Enter press reaches it
+            if (result != SubmitResult.PASS_TO_GAME)
+                e.consume();
         }
 
         return true;
@@ -2219,90 +2175,6 @@ public class ChatOverlay extends OverlayPanel
 
     public @Nullable String getCurrentTarget() {
         return activeTab != null && activeTab.isPrivate() ? activeTab.getTargetName() : null;
-    }
-
-    public void sendPrivateChat(String text) {
-        String targetName = getCurrentTarget();
-        if (StringUtil.isNullOrEmpty(targetName)) {
-            log.warn("Attempted to send private chat without a target name");
-            return;
-        }
-
-        messageService.sendPrivateChat(text, targetName);
-    }
-
-    public void sendMessage(String text) {
-        if (trySendWithChannelPrefix(text))
-            return;
-
-        messageService.sendMessage(text, getCurrentMode(), getCurrentTarget());
-    }
-
-    private boolean trySendWithChannelPrefix(String text) {
-        if (!config.isChannelPrefixesEnabled())
-            return false;
-
-        // A private tab sends everything typed to that player, so a leading slash can
-        // never redirect a private message into a public channel
-        if (getCurrentTarget() != null)
-            return false;
-
-        // Vanilla only treats a '/' at position 0 as a channel prefix; a message that
-        // starts with whitespace then '/' is a normal message (leading spaces preserved)
-        if (text.isEmpty() || text.charAt(0) != '/')
-            return false;
-
-        // Registered chat commands (/w, /r, /pm, /g, ...) keep their existing routing,
-        // but only while their handler is enabled; otherwise the prefix path applies
-        CommandsChatFeature commandsChatFeature = commandsChatFeatureProvider.get();
-        if (commandsChatFeature.isCommandEnabled(text))
-            return false;
-
-        ChatUtil.ChannelPrefix prefix = ChatUtil.parseChannelPrefix(text, config.isChannelPrefixesExtended());
-        if (prefix == null)
-            return false;
-
-        // Group channels only exist for group ironman accounts; MessageService falls
-        // through to the next vanilla match, same as the game ("////hi" becomes guest "/hi")
-        if (prefix.getMode() == ChatMode.CLAN_GIM && !groupIronman)
-            return false;
-
-        // Vanilla "Chatbox Mode - Set Automatically" makes plain aliases behave sticky
-        final boolean setChannel = prefix.isSticky() || chatboxModeAutoset;
-
-        String message = prefix.getMessage();
-        if (!message.trim().isEmpty()) {
-            // Keep the last typed input slash-free so CommandsChatFeature does not
-            // re-prefix the stripped message when the send fires ChatboxInput
-            commandsChatFeature.setLastChatInput(message);
-            // Record the typed form (with prefix) so history recall replays the
-            // routing; the ChatboxInput echo of the stripped message is skipped
-            eventBus.post(new SubmitHistoryEvent(text, message));
-            messageService.sendStrippedMessage(message, prefix.getMode(), setChannel);
-        } else if (setChannel) {
-            messageService.setChatboxMode(prefix.getMode());
-        }
-
-        // Tab and container state belongs to the client thread; this runs on the AWT key thread
-        if (setChannel)
-            clientThread.invoke(() -> switchInputMode(prefix.getMode()));
-
-        return true;
-    }
-
-    private void switchInputMode(ChatMode mode) {
-        if (mode == ChatMode.PUBLIC) {
-            // Public has no dedicated tab; the All tab sends to public chat
-            selectTabByKey(ALL_TAB_KEY);
-            return;
-        }
-
-        if (tabsByKey.containsKey(tabKey(mode))) {
-            selectTab(mode);
-        } else {
-            // Not in that channel, so no tab exists to reflect it; retarget the input only
-            inputModeOverride = mode;
-        }
     }
 
     private int getCharacterLimit() {
@@ -2325,17 +2197,7 @@ public class ChatOverlay extends OverlayPanel
         }
     }
 
-    // Sticky channel prefix targeting a channel with no tab; private tabs keep PM routing
-    private @Nullable ChatMode getActiveInputModeOverride() {
-        ChatMode override = inputModeOverride;
-        return override != null && (activeTab == null || !activeTab.isPrivate()) ? override : null;
-    }
-
     public ChatMode getCurrentMode() {
-        ChatMode override = getActiveInputModeOverride();
-        if (override != null)
-            return override;
-
         // Clan modes (CLAN_MAIN/GUEST/GIM) share a single MessageContainer, so the
         // container's stored mode is whichever initializer ran last. Derive from the
         // active tab key instead so we send to the clan channel the user is viewing.
@@ -2848,8 +2710,7 @@ public class ChatOverlay extends OverlayPanel
         chatboxParent.setOriginalHeight(chatViewport.getOriginalHeight());
         chatboxParent.setOriginalWidth(chatViewport.getOriginalWidth());
 
-        chatboxParent.revalidate();
-        chatViewport.revalidate();
+        ChatUtil.layoutChatbox(chatboxParent);
 
         client.refreshChat();
 
@@ -2883,7 +2744,8 @@ public class ChatOverlay extends OverlayPanel
             chatboxParent.setOriginalWidth(0);
             chatboxParent.setHeightMode(WidgetSizeMode.MINUS);
             chatboxParent.setWidthMode(WidgetSizeMode.MINUS);
-            chatboxParent.revalidate();
+            // Fills its slot again; laid out inside the slot, not against the canvas
+            ChatUtil.layoutChatbox(chatboxParent);
         }
 
         client.refreshChat();
@@ -2928,17 +2790,11 @@ public class ChatOverlay extends OverlayPanel
     public void hideLegacyChat(boolean tryShowOverlay) {
         boolean systemWidgetActive = ClientUtil.isSystemWidgetActive(client);
         if (log.isDebugEnabled()) {
-            log.debug("Hiding legacy chat (tryShowOverlay={}, systemWidgetActive={}, wasHidden={}, legacyShowing={}, commandMode={})",
-                tryShowOverlay, systemWidgetActive, wasHidden, legacyShowing, commandMode);
+            log.debug("Hiding legacy chat (tryShowOverlay={}, systemWidgetActive={}, wasHidden={}, legacyShowing={})",
+                tryShowOverlay, systemWidgetActive, wasHidden, legacyShowing);
         }
         if (systemWidgetActive)
             return;
-
-        // Any end of a legacy-chat session exits command mode; individual exit events
-        // (ChatboxInput, chatDefaultReturn, CommandExecuted) are unreliable - e.g. a
-        // command submit can surface only as MessageLayerClosed - and a stuck
-        // commandMode blocks the toggle key until plugin restart
-        commandMode = false;
 
         legacyShowing = false;
         resizeChatbox(desiredChatWidth, desiredChatHeight);
@@ -3131,33 +2987,6 @@ public class ChatOverlay extends OverlayPanel
             ClientUtil.setChatInputText(client, input);
             eventBus.post(new VarClientStrChanged(VarClientID.CHATINPUT));
 
-            if (!commandMode && !pendingCommandMode && input.trim().startsWith("::")) {
-                pendingCommandMode = true;
-                ChatProxy chatProxy = chatProxyProvider.get();
-                clientThread.invokeAtTickEnd(() -> {
-                    // A shutDown in the meantime cleared the pending flag; do not re-arm
-                    // command mode on an overlay that is no longer running
-                    if (!pendingCommandMode)
-                        return;
-
-                    // Flip the flag atomically with the legacy-chat show so a same-tick
-                    // hideLegacyChat (BUILD_CHATBOX) can't clear it before the session starts
-                    commandMode = true;
-                    pendingCommandMode = false;
-
-                    clearInputText(false);
-                    String widgetInput = ClientUtil.getChatboxWidgetInput(client);
-                    ClientUtil.setChatInputText(client,
-                        widgetInput != null && widgetInput.endsWith(ClientUtil.PRESS_ENTER_TO_CHAT) ? "" : input);
-
-                    showLegacyChat(true);
-                    chatProxy.setAutoHide(mainConfig.featureToggle_Enabled());
-
-                    notificationService.pushHelperNotification(new ChatMessageBuilder()
-                        .append(ChatUtil.COMMAND_MODE_MESSAGE));
-                });
-            }
-
             syncingInput = false;
         });
     }
@@ -3206,6 +3035,8 @@ public class ChatOverlay extends OverlayPanel
 
     private final class ChatMouse implements MouseListener, MouseWheelListener
     {
+        private final CanvasDrag drag = new CanvasDrag();
+
         private boolean clickThroughNotificationSent = false;
         private boolean scrollDisabledNotificationSent = false;
 
@@ -3304,7 +3135,8 @@ public class ChatOverlay extends OverlayPanel
             if (viewport == null)
                 return false;
 
-            java.awt.Point p = ClientUtil.getMouseCanvasPoint(client, e);
+            // Anchors a text selection or tab drag that may follow
+            java.awt.Point p = drag.begin(client, e);
             boolean occluded = isPointOccluded(p);
 
             // Handle filter dropdown clicks first (it's rendered on top)
@@ -3461,7 +3293,9 @@ public class ChatOverlay extends OverlayPanel
             if (client.isMenuOpen())
                 return false;
 
-            java.awt.Point p = ClientUtil.getMouseCanvasPoint(client, e);
+            // Selection and tab drags are consumed, so in Stretched Mode the client's tracked
+            // position would stay at the press; follow the drag from the press instead
+            java.awt.Point p = drag.point(client, e);
 
             // Selection drag
             if (selectingText && inputFocused) {
@@ -3508,6 +3342,7 @@ public class ChatOverlay extends OverlayPanel
         }
 
         public boolean handleMouseReleased(MouseEvent e) {
+            drag.end();
             if (client.isMenuOpen()) {
                 return false;
             }
@@ -3571,17 +3406,8 @@ public class ChatOverlay extends OverlayPanel
 
             int code = e.getKeyCode();
 
-            if (isHidden()) {
-                if (commandMode) {
-                   Keybind hideKb = mainConfig.featureToggle_EscapeHides();
-                   if (hideKb != null && !Keybind.NOT_SET.equals(hideKb) && hideKb.matches(e)) {
-                       commandMode = false;
-                       clientThread.invoke(() -> hideLegacyChat(true));
-                       e.consume();
-                   }
-                }
+            if (isHidden())
                 return;
-            }
 
             final boolean shift = e.isShiftDown();
             final boolean ctrl = e.isControlDown();

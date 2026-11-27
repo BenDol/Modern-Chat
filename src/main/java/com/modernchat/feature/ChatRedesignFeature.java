@@ -86,8 +86,6 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
         boolean featureRedesign_GameTabEnabled();
         boolean featureRedesign_TradeTabEnabled();
         boolean featureRedesign_ShowTabIcons();
-        boolean featureRedesign_ChannelPrefixes();
-        boolean featureRedesign_ChannelPrefixesExtended();
         boolean featureRedesign_RenderBehindInterfaces();
         boolean featureRedesign_FrontWhileTyping();
         ChatMode featureRedesign_DefaultChatMode();
@@ -205,8 +203,6 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
             @Override public boolean featureRedesign_GameTabEnabled() { return cfg.featureRedesign_GameTabEnabled(); }
             @Override public boolean featureRedesign_TradeTabEnabled() { return cfg.featureRedesign_TradeTabEnabled(); }
             @Override public boolean featureRedesign_ShowTabIcons() { return cfg.featureRedesign_ShowTabIcons(); }
-            @Override public boolean featureRedesign_ChannelPrefixes() { return cfg.featureRedesign_ChannelPrefixes(); }
-            @Override public boolean featureRedesign_ChannelPrefixesExtended() { return cfg.featureRedesign_ChannelPrefixesExtended(); }
             @Override public boolean featureRedesign_RenderBehindInterfaces() { return cfg.featureRedesign_RenderBehindInterfaces(); }
             @Override public boolean featureRedesign_FrontWhileTyping() { return cfg.featureRedesign_FrontWhileTyping(); }
             @Override public FontStyle featureRedesign_FontStyle() { return cfg.featureRedesign_FontStyle(); }
@@ -294,8 +290,6 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
             @Override public boolean isGameTabEnabled() { return cfg.featureRedesign_GameTabEnabled(); }
             @Override public boolean isTradeTabEnabled() { return cfg.featureRedesign_TradeTabEnabled(); }
             @Override public boolean isShowTabIcons() { return cfg.featureRedesign_ShowTabIcons(); }
-            @Override public boolean isChannelPrefixesEnabled() { return cfg.featureRedesign_ChannelPrefixes(); }
-            @Override public boolean isChannelPrefixesExtended() { return cfg.featureRedesign_ChannelPrefixesExtended(); }
             @Override public boolean isRenderBehindInterfaces() { return cfg.featureRedesign_RenderBehindInterfaces(); }
             @Override public boolean isFrontWhileTyping() { return cfg.featureRedesign_FrontWhileTyping(); }
             @Override public int getInputFontSize() { return cfg.featureRedesign_InputFontSize(); }
@@ -606,26 +600,19 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
             return; // Ignore empty messages
         }
 
-        if (ChatUtil.isIgnoredMessage(line.getText(), line.getType())) {
-            log.debug("Ignoring message, type: {}, text: {}", line, line);
-            return;
-        }
-
         log.debug("Chat message received: {}", line);
         overlay.addMessage(line);
     }
 
     @Subscribe
     public void onChatSendLockedEvent(ChatSendLockedEvent e) {
-        if (e.isPrivate())
-            return;
-
         var lockDelay = Math.max(0, messageService.getSendLockedUntil() - System.currentTimeMillis());
 
         ChatMessageBuilder messageBuilder = new ChatMessageBuilder()
             .append("You are sending messages too quickly. Please wait ")
             .append(Color.RED, String.format(Locale.ROOT, "%.1f", lockDelay / 1000.0))
-            .append(Color.RED, " seconds");
+            .append(Color.RED, " seconds")
+            .append(". Your message is still in the chat input.");
 
         notificationService.pushChatMessage(messageBuilder);
     }

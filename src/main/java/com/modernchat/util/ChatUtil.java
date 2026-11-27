@@ -32,21 +32,41 @@ import net.runelite.client.util.Text;
 import javax.annotation.Nullable;
 import java.awt.Color;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
-import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class ChatUtil
 {
     public static final AtomicBoolean LEGACY_CHAT_HIDDEN = new AtomicBoolean(false);
+    /**
+     * True while Modern Chat conceals the game chatbox: kept unhidden so the game's own
+     * key handling stays attached (sending needs it), but drawn off-screen.
+     */
+    public static final AtomicBoolean LEGACY_CHAT_CONCEALED = new AtomicBoolean(false);
+    /** Target of the game's private message prompt while Modern Chat holds it open, else null. */
+    public static final AtomicReference<String> OWN_PRIVATE_PROMPT_TARGET = new AtomicReference<>();
+    // Far enough past any canvas that the concealed chatbox can neither draw nor take clicks.
+    // Must be positive: the client re-applies a forced position on every layout only when it
+    // is above -1 (negative means "cleared"), so a negative one is undone by the next rebuild.
+    // Forced positions are stored as shorts, so it must also stay below Short.MAX_VALUE.
+    private static final int CONCEALED_POSITION = 30000;
+    private static final int FULLY_TRANSPARENT = 255;
+    // Chatbox component kept reachable for keys inside the concealed chatbox, or -1
+    private static final AtomicInteger CONCEALED_KEY_INPUT = new AtomicInteger(-1);
+    // Widgets the concealment moved off-screen, so a later pass can put back the ones it
+    // no longer conceals, and the kept input with its own opacity. Client thread only.
+    private static Set<Widget> concealedWidgets = newWidgetSet();
+    private static Widget transparentInput;
+    private static int transparentInputOpacity;
     public static final String MODERN_CHAT_TAG = "[ModernChat]";
-    public static final String COMMAND_MODE_MESSAGE = "Command Mode (Modern chat will be restored once you send or cancel the command)";
 
     private static final Pattern IMG_TAG_PATTERN = Pattern.compile("<img=(\\d+)>");
 
@@ -56,117 +76,6 @@ public class ChatUtil
         String receiverName;
         int senderIconId; // -1 if none (first icon when multiple)
         List<Integer> senderIconIds; // all icons in order, empty if none
-    }
-
-    @Value
-    public static class ChannelPrefix {
-        ChatMode mode;
-        boolean sticky; // sticky variants also set the persistent input channel
-        String message;
-    }
-
-    // Vanilla chat-input channel aliases (single-slash word prefixes). Private message
-    // aliases (/w, /pm, ...) are intentionally absent - CommandsChatFeature owns them.
-    private static final Map<String, ChatMode> VANILLA_CHANNEL_PREFIX_ALIASES = buildVanillaChannelPrefixAliases();
-
-    // Extra word aliases (issue #32). Vanilla sends these verbatim to the friends
-    // channel, so they only apply when the extended-prefixes option is enabled.
-    private static final Map<String, ChatMode> EXTENDED_CHANNEL_PREFIX_ALIASES = buildExtendedChannelPrefixAliases();
-
-    private static Map<String, ChatMode> buildVanillaChannelPrefixAliases() {
-        Map<String, ChatMode> aliases = new HashMap<>();
-        aliases.put("p", ChatMode.PUBLIC);
-        aliases.put("f", ChatMode.FRIENDS_CHAT);
-        aliases.put("c", ChatMode.CLAN_MAIN);
-        aliases.put("gc", ChatMode.CLAN_GUEST);
-        aliases.put("g", ChatMode.CLAN_GIM);
-        return aliases;
-    }
-
-    private static Map<String, ChatMode> buildExtendedChannelPrefixAliases() {
-        Map<String, ChatMode> aliases = new HashMap<>();
-        aliases.put("s", ChatMode.PUBLIC);
-        aliases.put("say", ChatMode.PUBLIC);
-        aliases.put("public", ChatMode.PUBLIC);
-        aliases.put("cc", ChatMode.FRIENDS_CHAT);
-        aliases.put("fc", ChatMode.FRIENDS_CHAT);
-        aliases.put("clan", ChatMode.CLAN_MAIN);
-        aliases.put("guest", ChatMode.CLAN_GUEST);
-        aliases.put("gim", ChatMode.CLAN_GIM);
-        aliases.put("group", ChatMode.CLAN_GIM);
-        return aliases;
-    }
-
-    /** Parses with vanilla aliases only; see {@link #parseChannelPrefix(String, boolean)}. */
-    public static @Nullable ChannelPrefix parseChannelPrefix(String text) {
-        return parseChannelPrefix(text, false);
-    }
-
-    /**
-     * Parse a vanilla chat-input channel prefix (e.g. "/p hi", "//hi", "///@ hi", "/@c").
-     * Only a '/' at position 0 counts (leading whitespace makes it a normal message).
-     * Slash runs (//, ///, ////) may be followed directly by text; word aliases must be
-     * followed by a space or end the input. A '@' after a slash run is a sticky marker
-     * only when it ends the input or precedes a space; otherwise it is message text.
-     * Bare "/@" is the vanilla shorthand for sticky clan ("/@c"). Anything else after a
-     * single slash falls through to the friends channel, mirroring vanilla. Returns null
-     * when the text is not a channel prefix and should be sent as-is.
-     *
-     * @param extendedAliases also accept the non-vanilla word aliases (/say, /clan, ...)
-     */
-    public static @Nullable ChannelPrefix parseChannelPrefix(String text, boolean extendedAliases) {
-        if (text == null || text.isEmpty() || text.charAt(0) != '/')
-            return null;
-
-        int slashes = 0;
-        while (slashes < text.length() && text.charAt(slashes) == '/')
-            slashes++;
-
-        if (slashes >= 2) {
-            if (slashes > 4)
-                return null;
-
-            ChatMode mode = slashes == 2 ? ChatMode.CLAN_MAIN
-                : slashes == 3 ? ChatMode.CLAN_GUEST
-                : ChatMode.CLAN_GIM;
-
-            int start = slashes;
-            boolean sticky = start < text.length() && text.charAt(start) == '@'
-                && (start + 1 >= text.length() || text.charAt(start + 1) == ' ');
-            if (sticky)
-                start++;
-
-            return new ChannelPrefix(mode, sticky, stripSeparatorSpace(text.substring(start)));
-        }
-
-        int space = text.indexOf(' ');
-        String token = (space < 0 ? text.substring(1) : text.substring(1, space)).toLowerCase(Locale.ROOT);
-        boolean sticky = token.startsWith("@");
-        String word = sticky ? token.substring(1) : token;
-
-        if (sticky && word.isEmpty()) // bare "/@" means sticky clan, same as "/@c"
-            return new ChannelPrefix(ChatMode.CLAN_MAIN, true, space < 0 ? "" : text.substring(space + 1));
-
-        ChatMode mode = word.isEmpty() ? null : lookupChannelAlias(word, extendedAliases);
-        if (mode != null)
-            return new ChannelPrefix(mode, sticky, space < 0 ? "" : text.substring(space + 1));
-
-        if (sticky)
-            return null; // "/@unknown" is not an alias, send as a plain message
-
-        // Bare "/" routes everything after it to the friends channel (vanilla behavior)
-        return new ChannelPrefix(ChatMode.FRIENDS_CHAT, false, stripSeparatorSpace(text.substring(1)));
-    }
-
-    private static @Nullable ChatMode lookupChannelAlias(String word, boolean extendedAliases) {
-        ChatMode mode = VANILLA_CHANNEL_PREFIX_ALIASES.get(word);
-        if (mode == null && extendedAliases)
-            mode = EXTENDED_CHANNEL_PREFIX_ALIASES.get(word);
-        return mode;
-    }
-
-    private static String stripSeparatorSpace(String s) {
-        return s.startsWith(" ") ? s.substring(1) : s;
     }
 
     public static int extractIconId(@Nullable String name) {
@@ -615,7 +524,8 @@ public class ChatUtil
         }
 
         String senderPrefix = senderBuilder.build();
-        String text = composeLineText(senderPrefix, msg, type);
+        // Game messages carry color macros such as @mes_hl_red@ that the vanilla chatbox expands
+        String text = composeLineText(senderPrefix, ChatMacroUtil.expand(client, msg), type);
 
         // Generate duplicate key from name + original message (for collapse detection)
         String duplicateKey = e.getName() + ":" + originalMsg;
@@ -801,8 +711,168 @@ public class ChatUtil
     }
 
     public static void setChatHidden(Widget chat, boolean hidden) {
+        if (LEGACY_CHAT_CONCEALED.getAndSet(false))
+            applyConcealment(chat, false);
         chat.setHidden(hidden);
         LEGACY_CHAT_HIDDEN.set(hidden);
+    }
+
+    /**
+     * Conceals or restores the game chatbox while Modern Chat is drawing the chat. The
+     * chatbox root stays unhidden so the game keeps dispatching keys to it (RuneLite only
+     * lets the game's own chat scripts send messages), and its children are moved
+     * off-screen instead. The root keeps its bounds, which other features read.
+     *
+     * @return true when the concealed state changed
+     */
+    public static boolean setChatConcealed(Widget chat, boolean concealed) {
+        boolean changed = LEGACY_CHAT_CONCEALED.getAndSet(concealed) != concealed;
+        if (chat.isSelfHidden())
+            chat.setHidden(false);
+        // Applied every time: a reloaded chatbox comes back with fresh, unpositioned widgets
+        applyConcealment(chat, concealed);
+        LEGACY_CHAT_HIDDEN.set(concealed);
+        return changed;
+    }
+
+    /**
+     * Whether the game chatbox is out of view, either hidden or concealed by Modern Chat.
+     */
+    public static boolean isChatHidden(Widget chat) {
+        return LEGACY_CHAT_CONCEALED.get() || chat.isHidden();
+    }
+
+    /**
+     * Keeps one component of the concealed chatbox in place, fully transparent, so the game
+     * still dispatches keys to it: the client only runs a widget's key handler while its
+     * clipped bounds are on-screen and neither it nor a parent is hidden. Everything around
+     * the path to it stays off-screen. Pass -1 to conceal the whole chatbox again.
+     * MUST be on client thread.
+     *
+     * @param chat the chatbox root, or null when no chatbox is loaded
+     */
+    public static void setConcealedKeyInput(@Nullable Widget chat, int componentId) {
+        CONCEALED_KEY_INPUT.set(componentId);
+        if (chat == null) {
+            // The chatbox went away and its widgets with it
+            concealedWidgets = newWidgetSet();
+            transparentInput = null;
+            return;
+        }
+        applyConcealment(chat, LEGACY_CHAT_CONCEALED.get());
+    }
+
+    private static void applyConcealment(Widget chat, boolean concealed) {
+        Set<Widget> conceal = newWidgetSet();
+        Widget input = null;
+        if (concealed) {
+            List<Widget> path = findStaticPath(chat, CONCEALED_KEY_INPUT.get());
+            if (path == null) {
+                addChildren(conceal, chat.getStaticChildren(), null);
+            } else {
+                // The root's static children only, as for the whole chatbox; below it
+                // everything beside the path, including built and nested children
+                addChildren(conceal, chat.getStaticChildren(), path.get(0));
+                for (int i = 1; i < path.size(); i++) {
+                    Widget parent = path.get(i - 1);
+                    Widget keep = path.get(i);
+                    addChildren(conceal, parent.getStaticChildren(), keep);
+                    addChildren(conceal, parent.getDynamicChildren(), keep);
+                    addChildren(conceal, parent.getNestedChildren(), keep);
+                }
+                input = path.get(path.size() - 1);
+            }
+        }
+
+        // A forced position takes effect at once, but clearing one leaves the widget at -1,-1
+        // until the next layout, so anything put back needs the chatbox laid out again
+        boolean restored = false;
+        for (Widget widget : concealedWidgets) {
+            if (!conceal.contains(widget)) {
+                widget.setForcedPosition(-1, -1);
+                restored = true;
+            }
+        }
+        if (!concealed) {
+            // Also clears positions this set no longer knows about (an earlier plugin instance)
+            Widget[] children = chat.getStaticChildren();
+            if (children != null) {
+                for (Widget child : children) {
+                    if (child != null)
+                        child.setForcedPosition(-1, -1);
+                }
+            }
+            restored = true;
+        }
+        // Applied every time: a reloaded chatbox comes back with fresh, unpositioned widgets
+        for (Widget widget : conceal)
+            widget.setForcedPosition(CONCEALED_POSITION, CONCEALED_POSITION);
+        concealedWidgets = conceal;
+        setTransparentInput(input);
+
+        if (restored)
+            layoutChatbox(chat);
+    }
+
+    /**
+     * Lays the chatbox out again inside the slot it sits in, the way the game does on a
+     * resize. Widget.revalidate() is not enough: it lays a widget out against the whole
+     * canvas, so the chatbox parts sized from their parent (the chat area fills the
+     * chatbox above the tab buttons) come out canvas-sized until the game's next layout.
+     * Forced positions are re-applied by that layout.
+     * MUST be on client thread.
+     */
+    public static void layoutChatbox(Widget chat) {
+        Widget slot = chat.getParent();
+        // revalidateScroll lays the widget out, then its children (nested interfaces too)
+        // against its own size
+        (slot != null ? slot : chat).revalidateScroll();
+    }
+
+    // Path of static widgets from below the parent down to the component, or null
+    private static @Nullable List<Widget> findStaticPath(Widget parent, int componentId) {
+        if (componentId == -1)
+            return null;
+
+        Widget[] children = parent.getStaticChildren();
+        if (children == null)
+            return null;
+
+        for (Widget child : children) {
+            if (child == null)
+                continue;
+            List<Widget> path = child.getId() == componentId ? new ArrayList<>() : findStaticPath(child, componentId);
+            if (path != null) {
+                path.add(0, child);
+                return path;
+            }
+        }
+        return null;
+    }
+
+    private static void addChildren(Set<Widget> out, @Nullable Widget[] children, @Nullable Widget keep) {
+        if (children == null)
+            return;
+        for (Widget child : children) {
+            if (child != null && child != keep)
+                out.add(child);
+        }
+    }
+
+    private static void setTransparentInput(@Nullable Widget input) {
+        if (transparentInput != null && transparentInput != input)
+            transparentInput.setOpacity(transparentInputOpacity);
+        if (input != null) {
+            if (input != transparentInput)
+                transparentInputOpacity = input.getOpacity();
+            // Re-applied every time in case a game script reset it
+            input.setOpacity(FULLY_TRANSPARENT);
+        }
+        transparentInput = input;
+    }
+
+    private static Set<Widget> newWidgetSet() {
+        return Collections.newSetFromMap(new IdentityHashMap<>());
     }
 
     public static boolean isNpcMessage(ChatMessage e) {
@@ -819,9 +889,5 @@ public class ChatUtil
 
     public static boolean isModernChatMessage(String message) {
         return message != null && Text.removeTags(message).startsWith(MODERN_CHAT_TAG);
-    }
-
-    public static boolean isIgnoredMessage(String line, ChatMessageType type) {
-        return line.endsWith(ChatUtil.COMMAND_MODE_MESSAGE) && ChatUtil.isModernChatMessage(line);
     }
 }
