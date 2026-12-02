@@ -79,7 +79,8 @@ final class ChatMarkupFormats {
         }
         if (f.startsWith("zeropad_")) {
             int width = Integer.parseInt(f.substring("zeropad_".length()));
-            return value >= 0L ? String.format(Locale.ROOT, "%0" + width + "d", value) : Long.toString(value);
+            // "%00d" is not a valid format, and a width of 0 pads nothing anyway
+            return value >= 0L && width > 0 ? String.format(Locale.ROOT, "%0" + width + "d", value) : Long.toString(value);
         }
         if (f.startsWith("time_")) return time(value, f.substring("time_".length()));
 

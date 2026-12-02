@@ -119,7 +119,8 @@ public final class ChatMarkupUtil {
             try {
                 applyTag(tag, out);
             } catch (RuntimeException ex) {
-                // A malformed tag is shown as written; the rest of the message still formats
+                // A malformed tag is kept as written for the renderer, which skips tags it
+                // doesn't know, so only that tag is lost and the rest of the message formats
                 log.debug("Failed to format chat markup tag <{}>", tag, ex);
                 out.setLength(mark);
                 out.append('<').append(tag).append('>');
@@ -311,13 +312,19 @@ public final class ChatMarkupUtil {
         }
     }
 
-    /** Tags the text renderer draws itself, so they pass through untouched. */
+    /**
+     * Tags the font draws itself (see RichTextParser), so they pass through untouched. Checked
+     * before the variable tags, as {@code <str>} and {@code <str=RRGGBB>} would otherwise be
+     * read as {@code str_N} string variables.
+     */
     private static boolean isTextTag(String tag) {
         return tag.startsWith("col=") || tag.equals("/col")
             || tag.startsWith("u=") || tag.equals("u") || tag.equals("/u")
             || tag.startsWith("shad=") || tag.equals("shad") || tag.equals("/shad")
             || tag.startsWith("str=") || tag.equals("str") || tag.equals("/str")
-            || tag.equals("br") || tag.equals("lt") || tag.equals("gt") || tag.equals("at")
+            || tag.equals("br") || tag.equals("n")
+            || tag.equals("lt") || tag.equals("gt") || tag.equals("at")
+            || tag.equals("nbh") || tag.equals("nbsp") || tag.equals("shy")
             || tag.startsWith("img=");
     }
 
