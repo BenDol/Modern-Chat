@@ -67,6 +67,31 @@ public class ChatUtil
         List<Integer> senderIconIds; // all icons in order, empty if none
     }
 
+    /**
+     * A dialog line, which arrives as {@code name|text} or {@code IMG:N|name|text}. Only the
+     * separators before the text are split, so a '|' inside the text stays.
+     */
+    @Value
+    static class DialogLine {
+        int iconId; // -1 if none
+        String name;
+        String text;
+
+        @Nullable
+        static DialogLine parse(String msg) {
+            int bar = msg.indexOf('|');
+            if (bar < 0) return null;
+
+            String head = msg.substring(0, bar);
+            String rest = msg.substring(bar + 1);
+            int icon = getModImageId(head);
+            int next = rest.indexOf('|');
+            if (icon != -1 && next >= 0)
+                return new DialogLine(icon, rest.substring(0, next), rest.substring(next + 1));
+            return new DialogLine(-1, head, rest);
+        }
+    }
+
     public static int extractIconId(@Nullable String name) {
         if (name == null || name.isEmpty()) return -1;
         Matcher m = IMG_TAG_PATTERN.matcher(name);
@@ -393,14 +418,15 @@ public class ChatUtil
         String originalMsg = e.getMessage();
         // Use filtered message if provided, otherwise use original
         String msg = filteredMessage != null ? filteredMessage : originalMsg;
-        String[] params = msg.split("\\|", 3);
+        // Only dialog lines pack their speaker into the text; anywhere else '|' is plain text
+        DialogLine dialog = type == ChatMessageType.DIALOG ? DialogLine.parse(msg) : null;
         String receiverName = senderReceiver.getReceiverName();
         String senderName = senderReceiver.getSenderName();
         int senderIconId = senderReceiver.getSenderIconId();
         String prefix = ChatUtil.getCustomPrefix(e);
 
         if (type == ChatMessageType.DIALOG) {
-            senderName = ColorUtil.wrapWithColorTag(params.length > 1 ? params[params.length - 2] : senderName, Color.CYAN);
+            senderName = ColorUtil.wrapWithColorTag(dialog != null ? dialog.getName() : senderName, Color.CYAN);
         }
 
         ChatMessageBuilder builder = new ChatMessageBuilder();
@@ -415,14 +441,11 @@ public class ChatUtil
         }
 
         String message = msg;
-        if (params.length > 1) {
-            int icon = ChatUtil.getModImageId(params[0]);
-            if (icon != -1) {
-                builder.img(icon);
+        if (dialog != null) {
+            if (dialog.getIconId() != -1) {
+                builder.img(dialog.getIconId());
             }
-
-            // message should always be last
-            message = params[params.length - 1];
+            message = dialog.getText();
         }
 
         // Game messages carry markup such as <int_0=500000><int_0:spacer> and color macros
