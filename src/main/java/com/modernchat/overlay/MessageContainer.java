@@ -11,6 +11,7 @@ import com.modernchat.draw.RichLine;
 import com.modernchat.draw.RichTextParser;
 import com.modernchat.draw.RowHit;
 import com.modernchat.draw.TextDecoration;
+import com.modernchat.draw.TextLineMetrics;
 import com.modernchat.draw.TextSegment;
 import com.modernchat.draw.TimestampSegment;
 import com.modernchat.draw.VisualLine;
@@ -105,6 +106,8 @@ public class MessageContainer extends Overlay
     protected int contentHeightPx = 0;
     @Getter @Setter protected boolean userScrolled = false;
     @Getter protected int lastLineHeight = 16;
+    // Underline and strikethrough placement for the current font, re-measured when it changes
+    private TextLineMetrics textLineMetrics = null;
 
     // Scrollbar geometry for hit-tests
     protected final Rectangle thumb = new Rectangle(0, 0, 0, 0);
@@ -211,6 +214,8 @@ public class MessageContainer extends Overlay
             if (fontSize > 0) font = font.deriveFont(fontSize);
             g.setFont(font);
             FontMetrics fm = g.getFontMetrics();
+            if (textLineMetrics == null || !textLineMetrics.isFor(font, g.getFontRenderContext()))
+                textLineMetrics = TextLineMetrics.of(font, g.getFontRenderContext());
             final int lineH = fm.getAscent() + fm.getDescent() + config.getLineSpacing();
             lastLineHeight = Math.max(1, lineH);
 
@@ -322,7 +327,7 @@ public class MessageContainer extends Overlay
 
                         int segW = fm.stringWidth(segText);
                         if (deco.hasLines())
-                            drawTextLines(g, deco, dx, y, segW, fm);
+                            drawTextLines(g, deco, dx, y, segW, textLineMetrics);
 
                         dx += segW;
                         if (dx > right)
@@ -341,22 +346,17 @@ public class MessageContainer extends Overlay
         return null;
     }
 
-    /**
-     * Draws the underline and strikethrough of a run of text, placed as the game places them:
-     * the underline just below the baseline, the strikethrough 70% of the way down the ascent.
-     */
-    private static void drawTextLines(Graphics2D g, TextDecoration deco, int x, int baseline, int width, FontMetrics fm) {
+    /** Draws the underline and strikethrough of a run of text, placed for the current font. */
+    private static void drawTextLines(Graphics2D g, TextDecoration deco, int x, int baseline, int width, TextLineMetrics m) {
         if (width <= 0) return;
 
-        int ascent = fm.getAscent();
-        int thickness = Math.max(1, Math.round(ascent / 12f));
         if (deco.getStrikethrough() != null) {
             g.setColor(deco.getStrikethrough());
-            g.fillRect(x, baseline - ascent + Math.round(ascent * 0.7f), width, thickness);
+            g.fillRect(x, baseline + m.getStrikethroughTop(), width, m.getThickness());
         }
         if (deco.getUnderline() != null) {
             g.setColor(deco.getUnderline());
-            g.fillRect(x, baseline + 1, width, thickness);
+            g.fillRect(x, baseline + m.getUnderlineTop(), width, m.getThickness());
         }
     }
 
