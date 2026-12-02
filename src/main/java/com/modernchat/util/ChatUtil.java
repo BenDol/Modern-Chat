@@ -403,7 +403,9 @@ public class ChatUtil
             message = params[params.length - 1];
         }
 
-        // Game messages carry color macros such as @mes_hl_red@ that the vanilla chatbox expands
+        // Game messages carry markup such as <int_0=500000><int_0:spacer> and color macros
+        // such as @mes_hl_red@ that the vanilla chatbox expands
+        message = ChatMarkupUtil.format(message, ChatMarkupUtil.DEFAULT_PRONOUN, localPlayerName);
         message = ChatMacroUtil.expand(client, message);
 
         builder.append(message, false);
