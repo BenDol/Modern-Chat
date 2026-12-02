@@ -20,7 +20,7 @@ import java.util.Locale;
  *       Modern Chat draws them in the text's color so they stay visible on any backdrop.</li>
  *   <li>{@code <br>} starts a new line and resets every style; {@code <n>} starts a new line
  *       and keeps them.</li>
- *   <li>{@code <img=N>} is an icon.</li>
+ *   <li>{@code <img=N>} is icon N of the game's mod icons; a missing icon draws nothing.</li>
  *   <li>{@code <lt>}, {@code <gt>}, {@code <at>}, {@code <nbh>}, {@code <nbsp>} and
  *       {@code <shy>} are characters; see {@link #SOFT_HYPHEN} and {@link #NO_BREAK_SPACE}.</li>
  *   <li>Any other tag is skipped, as the game draws nothing for it.</li>
@@ -146,10 +146,10 @@ public final class RichTextParser
                 shadow = null;
             } else if (tag.equals("n")) {
                 breakLine();
-            } else if (tag.startsWith("img")) {
+            } else if (tag.startsWith("img=")) {
                 try {
-                    int id = Integer.parseInt(raw.substring(raw.contains("=") ? 4 : 3));
-                    line.add(new ImageSegment(id, color));
+                    // An id with no icon behind it draws nothing, so it needs no check here
+                    line.add(new ImageSegment(Integer.parseInt(raw.substring(4)), color));
                 } catch (NumberFormatException ignored) {
                     // Not an icon: skipped like any other unknown tag
                 }

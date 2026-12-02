@@ -256,6 +256,7 @@ public class MessageContainer extends Overlay
             Shape oldClip = g.getClip();
             g.setClip(msgViewport);
 
+            boolean relayout = false;
             int y = msgViewport.y - scrollOffsetPx + fm.getAscent();
             for (VisualLine vl : all) {
                 if (y - fm.getAscent() > msgViewport.y + msgViewport.height)
@@ -265,28 +266,25 @@ public class MessageContainer extends Overlay
                     for (TextSegment seg : vl.getSegs()) {
                         if (seg instanceof ImageSegment) {
                             ImageSegment imageSeg = (ImageSegment) seg;
-                            Image icon = imageSeg.getImageCache();
-
-                            if (icon == null && imageSeg.isAllowRetryImage()) {
-                                icon = imageService.getModIcon(imageSeg.getId());
-                                if (icon != null) {
-                                    imageSeg.setImageCache(icon);
+                            // The slot can change after layout (an emoji that finished loading,
+                            // icons that arrived after login): draw what it holds now, and lay
+                            // the lines out again when that changes the width
+                            Image icon = imageService.getModIcon(imageSeg.getId());
+                            int iw = ImageSegment.widthOf(imageSeg.getImageCache());
+                            if (icon != imageSeg.getImageCache()) {
+                                if (ImageSegment.widthOf(icon) != iw) {
+                                    // Not drawn into room sized for the old icon; the relayout
+                                    // places it next frame
+                                    relayout = true;
+                                    icon = null;
                                 } else {
-                                    imageSeg.setAllowRetryImage(false);
-                                    dx += fm.getHeight();
-                                    dirty();
-                                    if (dx > right) break;
-                                    continue;
+                                    imageSeg.setImageCache(icon);
                                 }
                             }
 
-                            // Draw or reserve fallback width if still missing
-                            int iw = icon != null ? icon.getWidth(null) : fm.getHeight();
-                            int ih = icon != null ? icon.getHeight(null) : fm.getHeight();
-                            int lineTop = y - fm.getAscent();
-                            int iconY = lineTop + ((fm.getAscent() + fm.getDescent()) - ih) / 2;
-
                             if (icon != null) {
+                                int ih = icon.getHeight(null);
+                                int iconY = y - fm.getAscent() + ((fm.getAscent() + fm.getDescent()) - ih) / 2;
                                 g.drawImage(icon, dx, iconY, null);
                             }
                             dx += iw;
@@ -338,6 +336,8 @@ public class MessageContainer extends Overlay
             }
 
             g.setClip(oldClip);
+            if (relayout)
+                dirty();
 
             drawScrollbar(g, msgViewport, sbW);
         } finally {
@@ -678,22 +678,14 @@ public class MessageContainer extends Overlay
                     continue; // skip prefix segments if disabled
             }
 
-            // Image segments unbreakable tokens with cached width
+            // Icons are unbreakable tokens. A missing one takes no room, as in the game, but
+            // stays in the line so the renderer notices when its slot fills in.
             if (s instanceof ImageSegment) {
                 ImageSegment img = (ImageSegment) s;
+                Image icon = imageService.getModIcon(img.getId());
+                img.setImageCache(icon);
 
-                Image icon = img.getImageCache();
-                if (icon == null && img.isAllowRetryImage()) {
-                    icon = imageService.getModIcon(img.getId());
-                    if (icon != null) {
-                        img.setImageCache(icon);
-                    } else {
-                        img.setAllowRetryImage(false);
-                    }
-                }
-
-                int iw = (icon != null) ? icon.getWidth(null) : fm.getHeight();
-
+                int iw = ImageSegment.widthOf(icon);
                 if (wrap.width + iw > maxWidth && !wrap.isEmpty())
                     wrap.newLine();
                 wrap.add(img, iw); // keep as ImageSegment for renderer
@@ -887,8 +879,10 @@ public class MessageContainer extends Overlay
         copy.setReceiver(source.getReceiver());
         copy.setTargetName(source.getTargetName());
 
-        // Copy segments (they're immutable-ish, safe to share references)
-        copy.getSegs().addAll(source.getSegs());
+        // Text segments are safe to share. Icons are not: each container remembers the icon it
+        // laid a line out with, to notice when the slot changes.
+        for (TextSegment seg : source.getSegs())
+            copy.getSegs().add(seg instanceof ImageSegment ? ((ImageSegment) seg).copy() : seg);
 
         pushRich(copy);
     }
