@@ -8,7 +8,9 @@ import com.modernchat.draw.Margin;
 import com.modernchat.draw.Padding;
 import com.modernchat.draw.PrefixSegment;
 import com.modernchat.draw.RichLine;
+import com.modernchat.draw.RichTextParser;
 import com.modernchat.draw.RowHit;
+import com.modernchat.draw.TextDecoration;
 import com.modernchat.draw.TextSegment;
 import com.modernchat.draw.TimestampSegment;
 import com.modernchat.draw.VisualLine;
@@ -19,7 +21,6 @@ import com.modernchat.service.ImageService;
 import com.modernchat.util.CanvasDrag;
 import com.modernchat.util.ChatUtil;
 import com.modernchat.util.ClientUtil;
-import com.modernchat.util.ColorUtil;
 import com.modernchat.util.FormatUtil;
 import com.modernchat.util.GeometryUtil;
 import com.modernchat.util.MathUtil;
@@ -57,7 +58,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -307,12 +307,24 @@ public class MessageContainer extends Overlay
                             }
                         }
 
-                        // Draw text with shadow or outline
+                        // Draw text with shadow or outline. A <shad> tag tints the shadow and,
+                        // as in the game, draws one even when shadows are turned off.
+                        TextDecoration deco = seg.getDecoration();
+                        Color shadowColor = config.getShadowColor();
+                        int shadowOffset = config.getTextShadow();
+                        if (deco.getShadow() != null) {
+                            shadowColor = deco.getShadow();
+                            if (config.getTextOutline() == 0)
+                                shadowOffset = Math.max(1, shadowOffset);
+                        }
                         TextDrawUtil.drawTextWithShadow(g, segText, dx, y,
-                            segColor, config.getShadowColor(),
-                            config.getTextShadow(), config.getTextOutline());
+                            segColor, shadowColor, shadowOffset, config.getTextOutline());
 
-                        dx += fm.stringWidth(segText);
+                        int segW = fm.stringWidth(segText);
+                        if (deco.hasLines())
+                            drawTextLines(g, deco, dx, y, segW, fm);
+
+                        dx += segW;
                         if (dx > right)
                             break;
                     }
@@ -327,6 +339,25 @@ public class MessageContainer extends Overlay
             g.setComposite(oldComp);
         }
         return null;
+    }
+
+    /**
+     * Draws the underline and strikethrough of a run of text, placed as the game places them:
+     * the underline just below the baseline, the strikethrough 70% of the way down the ascent.
+     */
+    private static void drawTextLines(Graphics2D g, TextDecoration deco, int x, int baseline, int width, FontMetrics fm) {
+        if (width <= 0) return;
+
+        int ascent = fm.getAscent();
+        int thickness = Math.max(1, Math.round(ascent / 12f));
+        if (deco.getStrikethrough() != null) {
+            g.setColor(deco.getStrikethrough());
+            g.fillRect(x, baseline - ascent + Math.round(ascent * 0.7f), width, thickness);
+        }
+        if (deco.getUnderline() != null) {
+            g.setColor(deco.getUnderline());
+            g.fillRect(x, baseline + 1, width, thickness);
+        }
     }
 
     private void drawScrollbar(Graphics2D g, Rectangle view, int sbW) {
@@ -608,108 +639,33 @@ public class MessageContainer extends Overlay
         out.setTimestamp(timestamp);
         if (s == null) return out;
 
-        Deque<Color> stack = new ArrayDeque<>();
-        Color cur = base;
-        StringBuilder buf = new StringBuilder();
-
         // Timestamp color: use configured color if not transparent, else use line color
         Color timestampColor = config.getTimestampColor();
         out.getSegs().add(new TimestampSegment("[" + FormatUtil.toHmTime(timestamp) + "] ",
-            timestampColor.getAlpha() > 0 ? timestampColor : cur));
+            timestampColor.getAlpha() > 0 ? timestampColor : base));
 
         // Prefix color: use configured color if not transparent, else use line color
         Color prefixColor = config.getTypePrefixColor();
         out.getSegs().add(new PrefixSegment(StringUtil.isNullOrEmpty(prefix)
             ? ChatUtil.getPrefix(type)
-            : prefix, prefixColor.getAlpha() > 0 ? prefixColor : cur));
+            : prefix, prefixColor.getAlpha() > 0 ? prefixColor : base));
 
-        for (int i = 0; i < s.length(); ) {
-            char ch = s.charAt(i);
-            if (ch == '<') {
-                int j = s.indexOf('>', i + 1);
-                if (j < 0)
-                    break; // unterminated, stop parsing
-
-                // preserve original case for pass-through/img emission
-                String tagRaw = s.substring(i + 1, j);
-                String tagLower = tagRaw.toLowerCase(Locale.ROOT);
-
-                // handle entities first
-                if (tagLower.equals("lt")) {
-                    buf.append('<');
-                    i = j + 1;
-                    continue;
-                }
-                if (tagLower.equals("gt")) {
-                    buf.append('>');
-                    i = j + 1;
-                    continue;
-                }
-                if (tagLower.equals("at")) {
-                    // The game escapes '@' so it can't start a color macro
-                    buf.append('@');
-                    i = j + 1;
-                    continue;
-                }
-                if (tagLower.equals("nbh")) {
-                    // Non-breaking hyphen; decoded like RuneLite's Text.unescapeJagex
-                    buf.append('-');
-                    i = j + 1;
-                    continue;
-                }
-
-                if (buf.length() > 0) {
-                    out.getSegs().add(new TextSegment(buf.toString(), cur));
-                    buf.setLength(0);
-                }
-
-                if (tagLower.startsWith("col")) {
-                    stack.push(cur);
-                    cur = ColorUtil.parseHexColor(tagRaw.substring(tagRaw.contains("=") ? 4 : 3), cur);
-                    i = j + 1;
-                    continue;
-                } else if (tagLower.equals("/col")) {
-                    cur = stack.isEmpty() ? base : stack.pop();
-                    i = j + 1;
-                    continue;
-                } else if (tagLower.equals("br") || tagLower.equals("n")) {
-                    if (out.getSegs().isEmpty())
-                        out.getSegs().add(new TextSegment("", cur));
-                    pushRich(out);
-                    out = new RichLine();
-                    i = j + 1;
-                    continue;
-                } else if (tagLower.startsWith("img")) {
-                    try {
-                        int id = Integer.parseInt(tagRaw.substring(tagRaw.contains("=") ? 4 : 3));
-                        out.getSegs().add(new ImageSegment(id, cur));
-                        i = j + 1;
-                        continue;
-                    } catch (Exception ignored) {
-                        // ignore parse errors, treat as unknown tag
-                    }
-                }
-
-                // Unknown tag: pass it through literally instead of dropping it
-                buf.append('<').append(tagRaw).append('>');
-                i = j + 1;
-            } else {
-                buf.append(ch);
-                i++;
+        // Each <br> or <n> starts a row of its own
+        List<List<TextSegment>> parsed = RichTextParser.parse(s, base);
+        for (int n = 0; n < parsed.size(); n++) {
+            if (n > 0) {
+                pushRich(out);
+                out = new RichLine();
             }
+            out.getSegs().addAll(parsed.get(n));
         }
-
-        if (buf.length() > 0)
-            out.getSegs().add(new TextSegment(buf.toString(), cur));
 
         return out;
     }
 
     private List<VisualLine> wrapRichLine(RichLine rl, FontMetrics fm, int maxWidth)
     {
-        List<VisualLine> out = new ArrayList<>();
-        VisualLine cur = new VisualLine();
-        int curW = 0;
+        LineWrap wrap = new LineWrap();
 
         for (TextSegment s : rl.getSegs()) {
             if (s instanceof TimestampSegment) {
@@ -738,13 +694,9 @@ public class MessageContainer extends Overlay
 
                 int iw = (icon != null) ? icon.getWidth(null) : fm.getHeight();
 
-                if (curW + iw > maxWidth && !cur.getSegs().isEmpty()) {
-                    out.add(cur);
-                    cur = new VisualLine();
-                    curW = 0;
-                }
-                cur.getSegs().add(img); // keep as ImageSegment for renderer
-                curW += iw;
+                if (wrap.width + iw > maxWidth && !wrap.isEmpty())
+                    wrap.newLine();
+                wrap.add(img, iw); // keep as ImageSegment for renderer
                 continue;
             }
 
@@ -755,89 +707,138 @@ public class MessageContainer extends Overlay
                     continue;
 
                 int sw = fm.stringWidth(txt);
-                if (curW + sw > maxWidth && !cur.getSegs().isEmpty()) {
-                    out.add(cur);
-                    cur = new VisualLine();
-                    curW = 0;
-                }
-                cur.getSegs().add(s); // preserve original segment type for renderer
-                curW += sw;
+                if (wrap.width + sw > maxWidth && !wrap.isEmpty())
+                    wrap.newLine();
+                wrap.add(s, sw); // preserve original segment type for renderer
                 continue;
             }
 
-            // Plain text wrapping
+            // Plain text wraps at spaces, and at soft hyphens inside words. A no-break space
+            // is part of its word, as in the game.
             final String txt = s.getTextCache() != null ? s.getTextCache() : s.getText();
             if (txt == null || txt.isEmpty())
                 continue;
 
             int i = 0;
             while (i < txt.length()) {
-                // find next space
-                int nextSpace = -1;
-                for (int k = i; k < txt.length(); k++) {
-                    char c = txt.charAt(k);
-                    if (c == ' ' || c == '\u00A0') { nextSpace = k; break; }
-                }
-
+                int nextSpace = txt.indexOf(' ', i);
                 int endWord = (nextSpace == -1 ? txt.length() : nextSpace);
-                String word  = txt.substring(i, endWord);
-                String space = (nextSpace == -1 ? "" : txt.substring(endWord, endWord + 1));
 
-                int wordW = fm.stringWidth(word);
-                if (wordW > maxWidth) {
-                    int start = 0;
-                    while (start < word.length()) {
-                        int fit = fitCharsForWidth(fm, word, start, maxWidth - curW);
-                        if (fit == 0) {
-                            if (!cur.getSegs().isEmpty()) {
-                                out.add(cur);
-                                cur = new VisualLine();
-                                curW = 0;
-                                continue;
-                            }
-                            fit = Math.max(1, fitCharsForWidth(fm, word, start, maxWidth));
-                        }
-                        String part = word.substring(start, start + fit);
-                        cur.getSegs().add(new TextSegment(part, s.getColor()));
-                        curW += fm.stringWidth(part);
-                        start += fit;
+                wrapWord(wrap, s, txt.substring(i, endWord), fm, maxWidth);
 
-                        if (start < word.length()) {
-                            out.add(cur);
-                            cur = new VisualLine();
-                            curW = 0;
-                        }
-                    }
-                } else {
-                    if (curW + wordW > maxWidth) {
-                        out.add(cur);
-                        cur = new VisualLine();
-                        curW = 0;
-                    }
-                    if (!word.isEmpty()) {
-                        cur.getSegs().add(new TextSegment(word, s.getColor()));
-                        curW += wordW;
-                    }
-                }
-
-                if (!space.isEmpty()) {
-                    int spW = fm.stringWidth(space);
-                    if (curW + spW > maxWidth) {
-                        out.add(cur);
-                        cur = new VisualLine();
-                        curW = 0;
-                    }
-                    cur.getSegs().add(new TextSegment(space, s.getColor()));
-                    curW += spW;
+                if (nextSpace != -1) {
+                    int spW = fm.stringWidth(" ");
+                    if (wrap.width + spW > maxWidth)
+                        wrap.newLine();
+                    wrap.add(s.withText(" "), spW);
                 }
 
                 i = (nextSpace == -1) ? txt.length() : nextSpace + 1;
             }
         }
 
-        if (!cur.getSegs().isEmpty())
-            out.add(cur);
-        return out;
+        return wrap.finish();
+    }
+
+    /**
+     * Places one word, which may hold soft hyphens: on the current line when it fits, else
+     * split at the last soft hyphen that leaves room for its "-", else on a new line, and
+     * split by characters only when it can't fit a line on its own.
+     */
+    private void wrapWord(LineWrap wrap, TextSegment s, String word, FontMetrics fm, int maxWidth) {
+        boolean hasSoftHyphen = word.indexOf(RichTextParser.SOFT_HYPHEN) >= 0;
+        while (true) {
+            String visible = withoutSoftHyphens(word);
+            int visibleW = fm.stringWidth(visible);
+            if (wrap.width + visibleW <= maxWidth) {
+                if (!visible.isEmpty())
+                    wrap.add(s.withText(visible), visibleW);
+                return;
+            }
+
+            int hyphen = hasSoftHyphen ? lastFittingSoftHyphen(fm, word, maxWidth - wrap.width) : -1;
+            if (hyphen >= 0) {
+                String head = withoutSoftHyphens(word.substring(0, hyphen)) + "-";
+                wrap.add(s.withText(head), fm.stringWidth(head));
+                wrap.newLine();
+                word = word.substring(hyphen + 1);
+                continue;
+            }
+
+            if (!wrap.isEmpty() && (visibleW <= maxWidth || hasSoftHyphen)) {
+                wrap.newLine();
+                continue;
+            }
+
+            splitByCharacters(wrap, s, visible, fm, maxWidth);
+            return;
+        }
+    }
+
+    /** Fills lines with as many characters of a word as fit, for words wider than a line. */
+    private void splitByCharacters(LineWrap wrap, TextSegment s, String word, FontMetrics fm, int maxWidth) {
+        int start = 0;
+        while (start < word.length()) {
+            int fit = fitCharsForWidth(fm, word, start, maxWidth - wrap.width);
+            if (fit == 0) {
+                if (!wrap.isEmpty()) {
+                    wrap.newLine();
+                    continue;
+                }
+                fit = Math.max(1, fitCharsForWidth(fm, word, start, maxWidth));
+            }
+            String part = word.substring(start, start + fit);
+            wrap.add(s.withText(part), fm.stringWidth(part));
+            start += fit;
+
+            if (start < word.length())
+                wrap.newLine();
+        }
+    }
+
+    /** Index of the last soft hyphen whose text before it, plus "-", fits in {@code room}, or -1. */
+    private static int lastFittingSoftHyphen(FontMetrics fm, String word, int room) {
+        for (int i = word.lastIndexOf(RichTextParser.SOFT_HYPHEN); i > 0; i = word.lastIndexOf(RichTextParser.SOFT_HYPHEN, i - 1)) {
+            String head = withoutSoftHyphens(word.substring(0, i));
+            if (!head.isEmpty() && fm.stringWidth(head + "-") <= room)
+                return i;
+        }
+        return -1;
+    }
+
+    private static String withoutSoftHyphens(String text) {
+        return text.indexOf(RichTextParser.SOFT_HYPHEN) < 0
+            ? text
+            : text.replace(String.valueOf(RichTextParser.SOFT_HYPHEN), "");
+    }
+
+    /** The visual lines a message wraps into, filled left to right. */
+    private static final class LineWrap
+    {
+        private final List<VisualLine> lines = new ArrayList<>();
+        private VisualLine cur = new VisualLine();
+        private int width = 0;
+
+        boolean isEmpty() {
+            return cur.getSegs().isEmpty();
+        }
+
+        void add(TextSegment seg, int segWidth) {
+            cur.getSegs().add(seg);
+            width += segWidth;
+        }
+
+        void newLine() {
+            lines.add(cur);
+            cur = new VisualLine();
+            width = 0;
+        }
+
+        List<VisualLine> finish() {
+            if (!isEmpty())
+                lines.add(cur);
+            return lines;
+        }
     }
 
     private int fitCharsForWidth(FontMetrics fm, String s, int start, int remainingWidth) {

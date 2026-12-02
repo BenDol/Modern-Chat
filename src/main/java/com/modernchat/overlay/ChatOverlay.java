@@ -15,6 +15,7 @@ import com.modernchat.draw.Dropdown;
 import com.modernchat.draw.DropdownItem;
 import com.modernchat.draw.Padding;
 import com.modernchat.draw.RichLine;
+import com.modernchat.draw.RichTextParser;
 import com.modernchat.draw.RowHit;
 import com.modernchat.draw.Tab;
 import com.modernchat.draw.TextSegment;
@@ -2243,7 +2244,7 @@ public class ChatOverlay extends OverlayPanel
     private String buildPlainRowText(RichLine rl) {
         StringBuilder sb = new StringBuilder();
         for (TextSegment ts : rl.getSegs()) sb.append(ts.getText());
-        return sb.toString();
+        return RichTextParser.toPlainText(sb.toString());
     }
 
     private int addGameFilterOption(Menu menu, int mode, String label, int currentMode, int index) {
