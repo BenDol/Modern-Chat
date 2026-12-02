@@ -9,8 +9,6 @@ import net.runelite.api.IndexedSprite;
 import net.runelite.api.MessageNode;
 import net.runelite.api.Player;
 import net.runelite.api.ScriptID;
-import net.runelite.api.VarClientInt;
-import net.runelite.api.VarClientStr;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarClientID;
@@ -38,6 +36,8 @@ public class ClientUtil
 {
     // Unfortunately this hack is required for KeyRemappingPlugin compatibility
     public static final String PRESS_ENTER_TO_CHAT = "Press Enter to Chat...";
+    // VarClientID.MESLAYERMODE value of the "Enter message to send to" prompt
+    public static final int MESLAYER_MODE_PRIVATE_MESSAGE = 6;
 
     /**
      * Resolves a mouse event's position in real canvas space. With Stretched Mode
@@ -46,6 +46,9 @@ public class ClientUtil
      * when the client boots with Stretched Mode already enabled), so prefer the
      * client's own tracked canvas position - the same source the menu system uses -
      * and fall back to the event point when it's unavailable.
+     * <p>
+     * The tracked position only moves when the game sees the event, so it stays at the
+     * press for a drag a listener consumes. Follow such drags with {@link CanvasDrag}.
      */
     public static Point getMouseCanvasPoint(Client client, MouseEvent e) {
         return getMouseCanvasPoint(client.isStretchedEnabled(), client.getMouseCanvasPosition(), e);
@@ -67,13 +70,17 @@ public class ClientUtil
      * MUST be on client thread.
      */
     public static boolean isSystemTextEntryActive(Client client) {
-        // INPUT_TYPE is a VarClient int id, so it must be read as a varc int.
+        // The private message prompt Modern Chat holds open to send PMs is not a system prompt
+        if (isOwnPrivatePrompt(client))
+            return false;
+
+        // MESLAYERMODE is a VarClient int id, so it must be read as a varc int.
         // Varc access can still fail very early in the client lifecycle
         // (pre-login); treat any failure as "no system text entry active" -
         // the widget fallbacks below are naturally safe since getWidget
         // returns null when interfaces aren't loaded.
         try {
-            int type = client.getVarcIntValue(VarClientInt.INPUT_TYPE);
+            int type = client.getVarcIntValue(VarClientID.MESLAYERMODE);
             if (type != 0 && type != 1) {
                 return true;
             }
@@ -89,7 +96,7 @@ public class ClientUtil
 
         // Fallback: typed text buffer for system inputs
         try {
-            String s = client.getVarcStrValue(VarClientStr.INPUT_TEXT);
+            String s = client.getVarcStrValue(VarClientID.MESLAYERINPUT);
             return s != null && !s.isEmpty();
         } catch (Throwable ignored) {
             return false;
@@ -141,7 +148,7 @@ public class ClientUtil
 
     public static boolean isPmComposeOpen(Client client) {
         try {
-            String t = client.getVarcStrValue(VarClientStr.PRIVATE_MESSAGE_TARGET);
+            String t = client.getVarcStrValue(VarClientID.FRIENDTOMESSAGE);
             if (t != null && !t.isEmpty()) return true;
         } catch (Throwable ignored) {
             return true; // varc not available on this build, assume it is to avoid getting stuck
@@ -152,7 +159,7 @@ public class ClientUtil
 
     public static String getSystemInputText(Client client) {
         try {
-            return client.getVarcStrValue(VarClientStr.INPUT_TEXT);
+            return client.getVarcStrValue(VarClientID.MESLAYERINPUT);
         } catch (Throwable ignored) {
         }
 
@@ -170,19 +177,68 @@ public class ClientUtil
     public static boolean isChatHidden(Client client) {
         Widget root = getChatWidget(client);
         if (root != null) {
-            return root.isHidden();
+            return ChatUtil.isChatHidden(root);
         }
         return false;
     }
 
+    /**
+     * Conceals (hidden = true) or reveals the game chatbox while Modern Chat is drawing
+     * the chat. See {@link ChatUtil#setChatConcealed}.
+     * MUST be on client thread.
+     */
     public static boolean setChatHidden(Client client, boolean hidden) {
         Widget chatWidget = getChatWidget(client);
-        if (chatWidget != null) {
-            ChatUtil.setChatHidden(chatWidget, hidden);
-            client.refreshChat();
-            return true;
+        if (chatWidget == null) {
+            // No chatbox loaded (login screen, hopping): nothing is concealed any more, and
+            // a stale flag would keep GameChatBridge gating the vanilla chat keys
+            if (!hidden)
+                ChatUtil.LEGACY_CHAT_CONCEALED.set(false);
+            return false;
         }
-        return false;
+
+        // Only a reveal needs a rebuild. The concealed chatbox stays live and rebuilds
+        // itself, so refreshing on every conceal would loop through BUILD_CHATBOX.
+        if (ChatUtil.setChatConcealed(chatWidget, hidden) && !hidden)
+            client.refreshChat();
+        return true;
+    }
+
+    /**
+     * Keeps a chatbox component reachable for keys while the chatbox is concealed, or
+     * none with -1. See {@link ChatUtil#setConcealedKeyInput}.
+     * MUST be on client thread.
+     */
+    public static void setConcealedKeyInput(Client client, int componentId) {
+        ChatUtil.setConcealedKeyInput(getChatWidget(client), componentId);
+    }
+
+    /**
+     * Whether the game's private message prompt is open for the target Modern Chat is
+     * holding it open for (see GameChatBridge).
+     * MUST be on client thread.
+     */
+    public static boolean isOwnPrivatePrompt(Client client) {
+        String target = ChatUtil.OWN_PRIVATE_PROMPT_TARGET.get();
+        return target != null && isPrivatePromptOpenFor(client, target);
+    }
+
+    /**
+     * Whether the game's "Enter message to send to" prompt is open for the given player.
+     * MUST be on client thread.
+     */
+    public static boolean isPrivatePromptOpenFor(Client client, String target) {
+        if (client.getVarcIntValue(VarClientID.MESLAYERMODE) != MESLAYER_MODE_PRIVATE_MESSAGE)
+            return false;
+        String current = client.getVarcStrValue(VarClientID.FRIENDTOMESSAGE);
+        return current != null && isSamePlayer(current, target);
+    }
+
+    /**
+     * Whether two display names are the same player, the way the game compares them.
+     */
+    public static boolean isSamePlayer(String a, String b) {
+        return Text.toJagexName(a).equalsIgnoreCase(Text.toJagexName(b));
     }
 
     public static MessageNode findMessageNode(Client client, int id) {
@@ -200,7 +256,7 @@ public class ClientUtil
     public static void clearChatInput(Client client, ClientThread clientThread, Runnable callback) {
         clientThread.invokeLater(() -> {
             callback.run();
-            client.setVarcStrValue(VarClientStr.CHATBOX_TYPED_TEXT, "");
+            client.setVarcStrValue(VarClientID.CHATINPUT, "");
             client.runScript(ScriptID.CHAT_TEXT_INPUT_REBUILD, "");
         });
     }
@@ -208,9 +264,9 @@ public class ClientUtil
     public static void cancelPrivateMessage(Client client, ClientThread clientThread, Runnable callback) {
         clientThread.invokeLater(() -> {
             try {
-                client.setVarcStrValue(VarClientStr.PRIVATE_MESSAGE_TARGET, "");
+                client.setVarcStrValue(VarClientID.FRIENDTOMESSAGE, "");
             } catch (Throwable ex) {
-                // Some client builds may not have this VarClientStr; safe to ignore
+                // Varc access can fail before the client is ready; safe to ignore
             }
 
             try {
@@ -273,7 +329,6 @@ public class ClientUtil
         final String v = value == null ? "" : value;
         try {
             client.setVarcStrValue(VarClientID.CHATINPUT, v);
-            client.setVarcStrValue(VarClientStr.CHATBOX_TYPED_TEXT, v);
             client.runScript(ScriptID.CHAT_TEXT_INPUT_REBUILD, "");
         } catch (Throwable ex) {
             log.debug("setChatInputText failed", ex);
@@ -282,8 +337,8 @@ public class ClientUtil
 
     public static boolean isChatInputEditable(Client client) {
         try {
-            // INPUT_TYPE is a VarClient int id, so it must be read as a varc int
-            if (client.getVarcIntValue(VarClientInt.INPUT_TYPE) != 0)
+            // MESLAYERMODE is a VarClient int id, so it must be read as a varc int
+            if (client.getVarcIntValue(VarClientID.MESLAYERMODE) != 0)
                 return false;
         } catch (Throwable ignored) {
             // varc cache not ready yet - fall through to widget check
@@ -295,7 +350,7 @@ public class ClientUtil
 
     public static String getChatInputText(Client client) {
         try {
-            String s = client.getVarcStrValue(VarClientStr.CHATBOX_TYPED_TEXT);
+            String s = client.getVarcStrValue(VarClientID.CHATINPUT);
             return s != null ? Text.removeTags(s) : "";
         } catch (Throwable t) {
             return "";
@@ -353,6 +408,9 @@ public class ClientUtil
     }
 
     public static boolean isDialogOpen(Client client) {
+        // The private message prompt Modern Chat holds open hides the chat display too
+        if (isOwnPrivatePrompt(client))
+            return false;
         return isHidden(client, InterfaceID.Chatbox.MES_LAYER_HIDE)
             || isHidden(client, InterfaceID.Chatbox.CHATDISPLAY);
     }

@@ -6,7 +6,6 @@ import com.modernchat.common.MessageLine;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.MenuAction;
-import net.runelite.api.MessageNode;
 import net.runelite.api.Player;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.widgets.Widget;
@@ -21,19 +20,42 @@ import java.awt.datatransfer.Clipboard;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.Transferable;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class ChatUtil
 {
     public static final AtomicBoolean LEGACY_CHAT_HIDDEN = new AtomicBoolean(false);
+    /**
+     * True while Modern Chat conceals the game chatbox: kept unhidden so the game's own
+     * key handling stays attached (sending needs it), but drawn off-screen.
+     */
+    public static final AtomicBoolean LEGACY_CHAT_CONCEALED = new AtomicBoolean(false);
+    /** Target of the game's private message prompt while Modern Chat holds it open, else null. */
+    public static final AtomicReference<String> OWN_PRIVATE_PROMPT_TARGET = new AtomicReference<>();
+    // Far enough past any canvas that the concealed chatbox can neither draw nor take clicks.
+    // Must be positive: the client re-applies a forced position on every layout only when it
+    // is above -1 (negative means "cleared"), so a negative one is undone by the next rebuild.
+    // Forced positions are stored as shorts, so it must also stay below Short.MAX_VALUE.
+    private static final int CONCEALED_POSITION = 30000;
+    private static final int FULLY_TRANSPARENT = 255;
+    // Chatbox component kept reachable for keys inside the concealed chatbox, or -1
+    private static final AtomicInteger CONCEALED_KEY_INPUT = new AtomicInteger(-1);
+    // Widgets the concealment moved off-screen, so a later pass can put back the ones it
+    // no longer conceals, and the kept input with its own opacity. Client thread only.
+    private static Set<Widget> concealedWidgets = newWidgetSet();
+    private static Widget transparentInput;
+    private static int transparentInputOpacity;
     public static final String MODERN_CHAT_TAG = "[ModernChat]";
-    public static final String COMMAND_MODE_MESSAGE = "Command Mode (Modern chat will be restored once you send or cancel the command)";
 
     private static final Pattern IMG_TAG_PATTERN = Pattern.compile("<img=(\\d+)>");
 
@@ -458,8 +480,168 @@ public class ChatUtil
     }
 
     public static void setChatHidden(Widget chat, boolean hidden) {
+        if (LEGACY_CHAT_CONCEALED.getAndSet(false))
+            applyConcealment(chat, false);
         chat.setHidden(hidden);
         LEGACY_CHAT_HIDDEN.set(hidden);
+    }
+
+    /**
+     * Conceals or restores the game chatbox while Modern Chat is drawing the chat. The
+     * chatbox root stays unhidden so the game keeps dispatching keys to it (RuneLite only
+     * lets the game's own chat scripts send messages), and its children are moved
+     * off-screen instead. The root keeps its bounds, which other features read.
+     *
+     * @return true when the concealed state changed
+     */
+    public static boolean setChatConcealed(Widget chat, boolean concealed) {
+        boolean changed = LEGACY_CHAT_CONCEALED.getAndSet(concealed) != concealed;
+        if (chat.isSelfHidden())
+            chat.setHidden(false);
+        // Applied every time: a reloaded chatbox comes back with fresh, unpositioned widgets
+        applyConcealment(chat, concealed);
+        LEGACY_CHAT_HIDDEN.set(concealed);
+        return changed;
+    }
+
+    /**
+     * Whether the game chatbox is out of view, either hidden or concealed by Modern Chat.
+     */
+    public static boolean isChatHidden(Widget chat) {
+        return LEGACY_CHAT_CONCEALED.get() || chat.isHidden();
+    }
+
+    /**
+     * Keeps one component of the concealed chatbox in place, fully transparent, so the game
+     * still dispatches keys to it: the client only runs a widget's key handler while its
+     * clipped bounds are on-screen and neither it nor a parent is hidden. Everything around
+     * the path to it stays off-screen. Pass -1 to conceal the whole chatbox again.
+     * MUST be on client thread.
+     *
+     * @param chat the chatbox root, or null when no chatbox is loaded
+     */
+    public static void setConcealedKeyInput(@Nullable Widget chat, int componentId) {
+        CONCEALED_KEY_INPUT.set(componentId);
+        if (chat == null) {
+            // The chatbox went away and its widgets with it
+            concealedWidgets = newWidgetSet();
+            transparentInput = null;
+            return;
+        }
+        applyConcealment(chat, LEGACY_CHAT_CONCEALED.get());
+    }
+
+    private static void applyConcealment(Widget chat, boolean concealed) {
+        Set<Widget> conceal = newWidgetSet();
+        Widget input = null;
+        if (concealed) {
+            List<Widget> path = findStaticPath(chat, CONCEALED_KEY_INPUT.get());
+            if (path == null) {
+                addChildren(conceal, chat.getStaticChildren(), null);
+            } else {
+                // The root's static children only, as for the whole chatbox; below it
+                // everything beside the path, including built and nested children
+                addChildren(conceal, chat.getStaticChildren(), path.get(0));
+                for (int i = 1; i < path.size(); i++) {
+                    Widget parent = path.get(i - 1);
+                    Widget keep = path.get(i);
+                    addChildren(conceal, parent.getStaticChildren(), keep);
+                    addChildren(conceal, parent.getDynamicChildren(), keep);
+                    addChildren(conceal, parent.getNestedChildren(), keep);
+                }
+                input = path.get(path.size() - 1);
+            }
+        }
+
+        // A forced position takes effect at once, but clearing one leaves the widget at -1,-1
+        // until the next layout, so anything put back needs the chatbox laid out again
+        boolean restored = false;
+        for (Widget widget : concealedWidgets) {
+            if (!conceal.contains(widget)) {
+                widget.setForcedPosition(-1, -1);
+                restored = true;
+            }
+        }
+        if (!concealed) {
+            // Also clears positions this set no longer knows about (an earlier plugin instance)
+            Widget[] children = chat.getStaticChildren();
+            if (children != null) {
+                for (Widget child : children) {
+                    if (child != null)
+                        child.setForcedPosition(-1, -1);
+                }
+            }
+            restored = true;
+        }
+        // Applied every time: a reloaded chatbox comes back with fresh, unpositioned widgets
+        for (Widget widget : conceal)
+            widget.setForcedPosition(CONCEALED_POSITION, CONCEALED_POSITION);
+        concealedWidgets = conceal;
+        setTransparentInput(input);
+
+        if (restored)
+            layoutChatbox(chat);
+    }
+
+    /**
+     * Lays the chatbox out again inside the slot it sits in, the way the game does on a
+     * resize. Widget.revalidate() is not enough: it lays a widget out against the whole
+     * canvas, so the chatbox parts sized from their parent (the chat area fills the
+     * chatbox above the tab buttons) come out canvas-sized until the game's next layout.
+     * Forced positions are re-applied by that layout.
+     * MUST be on client thread.
+     */
+    public static void layoutChatbox(Widget chat) {
+        Widget slot = chat.getParent();
+        // revalidateScroll lays the widget out, then its children (nested interfaces too)
+        // against its own size
+        (slot != null ? slot : chat).revalidateScroll();
+    }
+
+    // Path of static widgets from below the parent down to the component, or null
+    private static @Nullable List<Widget> findStaticPath(Widget parent, int componentId) {
+        if (componentId == -1)
+            return null;
+
+        Widget[] children = parent.getStaticChildren();
+        if (children == null)
+            return null;
+
+        for (Widget child : children) {
+            if (child == null)
+                continue;
+            List<Widget> path = child.getId() == componentId ? new ArrayList<>() : findStaticPath(child, componentId);
+            if (path != null) {
+                path.add(0, child);
+                return path;
+            }
+        }
+        return null;
+    }
+
+    private static void addChildren(Set<Widget> out, @Nullable Widget[] children, @Nullable Widget keep) {
+        if (children == null)
+            return;
+        for (Widget child : children) {
+            if (child != null && child != keep)
+                out.add(child);
+        }
+    }
+
+    private static void setTransparentInput(@Nullable Widget input) {
+        if (transparentInput != null && transparentInput != input)
+            transparentInput.setOpacity(transparentInputOpacity);
+        if (input != null) {
+            if (input != transparentInput)
+                transparentInputOpacity = input.getOpacity();
+            // Re-applied every time in case a game script reset it
+            input.setOpacity(FULLY_TRANSPARENT);
+        }
+        transparentInput = input;
+    }
+
+    private static Set<Widget> newWidgetSet() {
+        return Collections.newSetFromMap(new IdentityHashMap<>());
     }
 
     public static boolean isNpcMessage(ChatMessage e) {
@@ -476,9 +658,5 @@ public class ChatUtil
 
     public static boolean isModernChatMessage(String message) {
         return message != null && Text.removeTags(message).startsWith(MODERN_CHAT_TAG);
-    }
-
-    public static boolean isIgnoredMessage(String line, ChatMessageType type) {
-        return line.endsWith(ChatUtil.COMMAND_MODE_MESSAGE) && ChatUtil.isModernChatMessage(line);
     }
 }

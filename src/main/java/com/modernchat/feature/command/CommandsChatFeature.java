@@ -10,10 +10,8 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
-import net.runelite.api.VarClientStr;
 import net.runelite.api.events.VarClientStrChanged;
-import net.runelite.api.gameval.InterfaceID;
-import net.runelite.api.widgets.Widget;
+import net.runelite.api.gameval.VarClientID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
@@ -24,9 +22,9 @@ import org.apache.commons.lang3.tuple.Pair;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
-import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Singleton
@@ -68,7 +66,8 @@ public class CommandsChatFeature extends AbstractChatFeature<CommandsChatFeature
     private String lastChatInput;
 
     // "command" -> handler(args)
-    private final Map<String, ChatCommandHandler> commandHandlers = new HashMap<>();
+    // Read on the key thread when Modern Chat submits (MessageService)
+    private final Map<String, ChatCommandHandler> commandHandlers = new ConcurrentHashMap<>();
 
     @Inject
     public CommandsChatFeature(ModernChatConfig rootConfig, EventBus eventBus) {
@@ -125,10 +124,9 @@ public class CommandsChatFeature extends AbstractChatFeature<CommandsChatFeature
         commandHandlers.put("pm", privateMessageChatCommand);
         commandHandlers.put("private", new ChatCommandLink("pm"));
 
-        // /g send to Group Ironman group chat
-        commandHandlers.put("g", groupIronmanChatCommand);
-        commandHandlers.put("gim", new ChatCommandLink("g"));
-        commandHandlers.put("group", new ChatCommandLink("g"));
+        // /gim and /group are held back (the game's own /g sends to group chat)
+        commandHandlers.put("gim", groupIronmanChatCommand);
+        commandHandlers.put("group", new ChatCommandLink("gim"));
     }
 
     private void shutDownCommandHandlers() {
@@ -140,7 +138,7 @@ public class CommandsChatFeature extends AbstractChatFeature<CommandsChatFeature
 
     @Subscribe
     public void onVarClientStrChanged(VarClientStrChanged e) {
-        if (e.getIndex() != VarClientStr.CHATBOX_TYPED_TEXT)
+        if (e.getIndex() != VarClientID.CHATINPUT)
             return;
 
         if (chatProxy.isHidden())
@@ -150,7 +148,7 @@ public class CommandsChatFeature extends AbstractChatFeature<CommandsChatFeature
             return; // Don't do anything if a system prompt is active
         }
 
-        String raw = client.getVarcStrValue(VarClientStr.CHATBOX_TYPED_TEXT);
+        String raw = client.getVarcStrValue(VarClientID.CHATINPUT);
         handleChatInput(raw);
         lastChatInput = raw;
     }
@@ -205,6 +203,22 @@ public class CommandsChatFeature extends AbstractChatFeature<CommandsChatFeature
         } catch (Exception ex) {
             log.warn("Chat command '{}' failed", handler.getClass().getSimpleName(), ex);
         }
+    }
+
+    /**
+     * When the text is /gim or /group and that check is on, tells the player to use /g and
+     * returns true: the caller must not send it (see {@link GroupIronmanChatCommand}).
+     */
+    public boolean holdBackGroupChatAlias(String raw) {
+        if (!isEnabled() || !config.featureCommands_GroupChatEnabled())
+            return false;
+
+        final Pair<ChatCommandHandler, String[]> pair = getCommandHandler(raw);
+        if (pair == null || pair.getLeft() != groupIronmanChatCommand)
+            return false;
+
+        groupIronmanChatCommand.notifyHeldBack(true);
+        return true;
     }
 
     private Pair<ChatCommandHandler, String[]> getCommandHandler(String raw) {

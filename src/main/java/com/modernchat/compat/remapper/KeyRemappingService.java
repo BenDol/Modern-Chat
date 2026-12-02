@@ -1,10 +1,10 @@
 package com.modernchat.compat.remapper;
 
 import com.modernchat.common.ChatMessageBuilder;
-import com.modernchat.common.ChatProxy;
 import com.modernchat.common.NotificationService;
 import com.modernchat.event.ChatToggleEvent;
 import com.modernchat.service.ChatService;
+import com.modernchat.util.ChatUtil;
 import com.modernchat.util.ClientUtil;
 import com.modernchat.util.ConfigUtil;
 import lombok.Getter;
@@ -53,7 +53,6 @@ public class KeyRemappingService implements ChatService {
     @Inject private EventBus eventBus;
     @Inject private KeyManager keyManager;
     @Inject private PluginManager pluginManager;
-    @Inject private ChatProxy chatProxy;
     @Inject private NotificationService notificationService;
 
     private KeyRemappingKeyListener keyListener;
@@ -150,6 +149,10 @@ public class KeyRemappingService implements ChatService {
 
         typing = false;
         clientThread.invoke(() -> {
+            // Modern Chat's own private message prompt may be carrying a message the
+            // player just submitted; Modern Chat closes it once that is done
+            if (ChatUtil.OWN_PRIVATE_PROMPT_TARGET.get() != null)
+                return;
             // Flag our own MESSAGE_LAYER_CLOSE so the synchronous
             // ScriptPostFired it triggers is ignored by relockChat()
             relocking = true;
@@ -167,7 +170,12 @@ public class KeyRemappingService implements ChatService {
             return;
 
         typing = true;
-        clientThread.invoke(() -> client.runScript(ScriptID.MESSAGE_LAYER_CLOSE, 0, 1, 0));
+        clientThread.invoke(() -> {
+            // Never close Modern Chat's own private message prompt (see lockChat)
+            if (ChatUtil.OWN_PRIVATE_PROMPT_TARGET.get() != null)
+                return;
+            client.runScript(ScriptID.MESSAGE_LAYER_CLOSE, 0, 1, 0);
+        });
     }
 
     /**
@@ -195,6 +203,10 @@ public class KeyRemappingService implements ChatService {
     }
 
     private boolean canRelockChat() {
+        // While Modern Chat conceals the chatbox it gates the chatbox keys itself
+        // (GameChatBridge), and its own private message prompt must stay open
+        if (ChatUtil.LEGACY_CHAT_CONCEALED.get() || ChatUtil.OWN_PRIVATE_PROMPT_TARGET.get() != null)
+            return false;
         // Cheapest decisive check first: already locked means nothing to do
         if (ClientUtil.isChatLocked(client))
             return false;
@@ -206,8 +218,6 @@ public class KeyRemappingService implements ChatService {
         if (ClientUtil.isDialogOpen(client) || ClientUtil.isSystemWidgetActive(client))
             return false;
         if (ClientUtil.isPmComposeOpen(client))
-            return false;
-        if (chatProxy.isCommandMode())
             return false;
         // Covers the world map search, report interface and focused input fields
         return chatboxFocused();
