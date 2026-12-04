@@ -116,8 +116,16 @@ public class RankIconService implements ChatService {
             : getClanTitleIconId(type, cleanName);
     }
 
-    /** Whether Chat Channels would add a friends chat rank icon to this message type. */
     private boolean showsFriendsChatRank(ChatMessageType type) {
+        return showsFriendsChatRank(type, pluginEnabled, friendsChatIcons, publicChatIcons, privateMessageIcons);
+    }
+
+    /**
+     * Whether Chat Channels would add a friends chat rank icon to a message of this type, given
+     * whether the plugin is on and its friends chat, public chat and private message settings.
+     */
+    static boolean showsFriendsChatRank(ChatMessageType type, boolean pluginEnabled,
+                                        boolean friendsChatIcons, boolean publicChatIcons, boolean privateMessageIcons) {
         if (!pluginEnabled)
             return false;
 
