@@ -40,9 +40,15 @@ public final class RichLine
     private String senderPrefix;
     /** True when the snapshot matches a live-updating pattern (e.g. system update timer) */
     private boolean liveUpdating;
+    /** When the line disappears (epoch millis), or 0 to keep it */
+    private long expiresAt;
 
     // Cached values for performance
     private List<VisualLine> lineCache = null;
+
+    public boolean isExpired(long now) {
+        return expiresAt > 0 && now >= expiresAt;
+    }
 
     public void resetCache() {
         if (lineCache != null) {

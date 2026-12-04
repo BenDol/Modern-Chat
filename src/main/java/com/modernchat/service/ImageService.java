@@ -11,8 +11,7 @@ import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.awt.Image;
 import java.awt.image.BufferedImage;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Arrays;
 import java.util.regex.Pattern;
 
 @Slf4j
@@ -21,7 +20,8 @@ public class ImageService implements ChatService
 {
     public static final Pattern IMG_TAG = Pattern.compile(".*?<img=(\\d+)>\\s*(?:<[^>]+>\\s*)*([^:<>]+?)\\s*:", Pattern.CASE_INSENSITIVE);
 
-    private final Map<Integer, Image> modIconCache = new ConcurrentHashMap<>();
+    // Converted mod icons by slot; replaced (never resized in place) when a higher slot appears
+    private volatile ModIcon[] modIconCache = new ModIcon[0];
     private BufferedImage filterIcon;
 
     @Inject private Client client;
@@ -34,7 +34,7 @@ public class ImageService implements ChatService
 
     @Override
     public void shutDown() {
-
+        modIconCache = new ModIcon[0];
     }
 
     public @Nullable BufferedImage getFilterIcon() {
@@ -48,58 +48,96 @@ public class ImageService implements ChatService
         return filterIcon;
     }
 
+    /**
+     * The icon an {@code <img=N>} tag draws: slot N of the game's mod icons, or null when there
+     * is no such slot (the game then draws nothing). The slot is read on every call because
+     * RuneLite swaps sprites in place, such as an emoji whose image finished loading after its
+     * slot was reserved; the converted image is reused while the slot holds the same sprite.
+     */
     public @Nullable Image getModIcon(int id) {
-        if (id < 0)
-            return null;
-        Image cached = modIconCache.get(id);
-        if (cached != null)
-            return cached;
-
-        IndexedSprite[] icons = client.getModIcons();
-        if (icons == null || id >= icons.length)
-            return null;
-
-        BufferedImage img = indexedToBufferedImage(icons[id]);
-        modIconCache.put(id, img);
-        return img;
+        return getModIcon(client.getModIcons(), id);
     }
 
-    public boolean isValidModIcon(int icon) {
-        if (icon < 0)
-            return false;
-        Image cached = modIconCache.get(icon);
-        if (cached != null)
-            return true;
-
-        IndexedSprite[] icons = client.getModIcons();
-        return icons != null && icon < icons.length;
+    public boolean isValidModIcon(int id) {
+        return spriteAt(client.getModIcons(), id) != null;
     }
 
-    public static BufferedImage indexedToBufferedImage(IndexedSprite s) {
+    @Nullable
+    Image getModIcon(@Nullable IndexedSprite[] icons, int id) {
+        IndexedSprite sprite = spriteAt(icons, id);
+        if (sprite == null)
+            return null;
+
+        // Called per drawn icon every frame, so the cache is indexed by slot (no boxing or
+        // hashing). Races are harmless: a lost or unseen entry is converted again, and ModIcon
+        // is immutable, so a published one is always complete.
+        ModIcon[] cache = modIconCache;
+        ModIcon cached = id < cache.length ? cache[id] : null;
+        if (cached != null && cached.sprite == sprite)
+            return cached.image;
+
+        BufferedImage image = indexedToBufferedImage(sprite);
+        if (image == null)
+            return null;
+        if (id >= cache.length) {
+            cache = Arrays.copyOf(cache, icons.length);
+            modIconCache = cache;
+        }
+        cache[id] = new ModIcon(sprite, image);
+        return image;
+    }
+
+    private static @Nullable IndexedSprite spriteAt(@Nullable IndexedSprite[] icons, int id) {
+        return icons != null && id >= 0 && id < icons.length ? icons[id] : null;
+    }
+
+    /**
+     * Converts a game sprite to an image of its full size, with the pixels at the sprite's
+     * offset, as the game's font draws and spaces it. Palette index 0 is transparent.
+     */
+    public static @Nullable BufferedImage indexedToBufferedImage(@Nullable IndexedSprite s) {
         if (s == null) return null;
 
         final int w = s.getWidth();
         final int h = s.getHeight();
-        final int[] out = new int[w * h];
-
+        final int offsetX = Math.max(0, s.getOffsetX());
+        final int offsetY = Math.max(0, s.getOffsetY());
+        final int fullW = Math.max(s.getOriginalWidth(), offsetX + w);
+        final int fullH = Math.max(s.getOriginalHeight(), offsetY + h);
         final byte[] pix = s.getPixels();
-        final int[] pal  = s.getPalette(); // ARGB-ish ints from the client
+        final int[] pal = s.getPalette();
+        if (fullW <= 0 || fullH <= 0 || pix == null || pal == null) return null;
 
-        // Note: index 0 is usually transparent in RS sprites
-        for (int i = 0; i < pix.length && i < out.length; i++) {
-            int idx = pix[i] & 0xFF;
-            if (idx == 0) {
-                out[i] = 0x00000000; // transparent
-            } else {
+        final int[] out = new int[fullW * fullH];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int i = y * w + x;
+                if (i >= pix.length) break;
+
+                int idx = pix[i] & 0xFF;
+                if (idx == 0 || idx >= pal.length)
+                    continue; // transparent
+
                 int argb = pal[idx];
-                // Ensure alpha set (some palettes have 0 alpha)
+                // Palettes carry no alpha; every non-zero index is opaque
                 if ((argb & 0xFF000000) == 0) argb |= 0xFF000000;
-                out[i] = argb;
+                out[(offsetY + y) * fullW + offsetX + x] = argb;
             }
         }
 
-        BufferedImage bi = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-        bi.setRGB(0, 0, w, h, out, 0, w);
+        BufferedImage bi = new BufferedImage(fullW, fullH, BufferedImage.TYPE_INT_ARGB);
+        bi.setRGB(0, 0, fullW, fullH, out, 0, fullW);
         return bi;
+    }
+
+    private static final class ModIcon
+    {
+        final IndexedSprite sprite;
+        final BufferedImage image;
+
+        ModIcon(IndexedSprite sprite, BufferedImage image) {
+            this.sprite = sprite;
+            this.image = image;
+        }
     }
 }

@@ -12,6 +12,8 @@ import net.runelite.api.Client;
 import net.runelite.api.FriendsChatManager;
 import net.runelite.api.FriendsChatMember;
 import net.runelite.api.FriendsChatRank;
+import net.runelite.api.EnumComposition;
+import net.runelite.api.IconID;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MessageNode;
 import net.runelite.api.Player;
@@ -69,6 +71,11 @@ public class ChatUtil
     public static final String MODERN_CHAT_TAG = "[ModernChat]";
 
     private static final Pattern IMG_TAG_PATTERN = Pattern.compile("<img=(\\d+)>");
+
+    // The game's table of web pages broadcasts link to (enum_63), keyed by the index of a
+    // broadcast's link code in BROADCAST_LINK_CODES. No gameval constant names it.
+    private static final int BROADCAST_LINKS_ENUM = 63;
+    private static final String BROADCAST_LINK_CODES = "0123456789abcdefghijklmnopqrstuvwxyz";
 
     @Value
     public static class SenderReceiver {
@@ -396,16 +403,30 @@ public class ChatUtil
         return chatIconManager.getIconNumber(title);
     }
 
-    public static int getModImageId(String msg) {
-        if (msg == null || msg.isEmpty())
-            return -1;
-        String idStr = msg.replace("IMG:", "");
-        try {
-            return Integer.parseInt(idStr);
-        } catch (NumberFormatException e) {
-            // Ignore and return default
-        }
-        return -1; // Default icon ID if not found
+    /**
+     * The web page a broadcast's link code names, as the game's chat script
+     * ({@code chat_broadcast_parseurl}) looks it up: the code's first character indexes
+     * {@link #BROADCAST_LINK_CODES} into the game's table of broadcast links. Reads the game
+     * cache, so it must run on the client thread; elsewhere it answers null.
+     *
+     * @param linkCode the hidden part of a broadcast ({@link ChatLineParts#getData()})
+     * @return the page's address, or null when the code names none
+     */
+    public static @Nullable String getBroadcastLink(Client client, String linkCode) {
+        if (linkCode.isEmpty() || !client.isClientThread()) return null;
+
+        int index = BROADCAST_LINK_CODES.indexOf(linkCode.charAt(0));
+        if (index < 0) return null;
+        EnumComposition links = client.getEnum(BROADCAST_LINKS_ENUM);
+        if (links == null) return null;
+        // A missing key yields the enum's default string
+        String url = links.getStringValue(index);
+        return url != null && !url.isEmpty() ? url : null;
+    }
+
+    /** Whether a broadcast's link code names a web page; see {@link #getBroadcastLink}. */
+    public static boolean hasBroadcastLink(Client client, String linkCode) {
+        return getBroadcastLink(client, linkCode) != null;
     }
 
     /** Pattern to detect ChatFilterPlugin's collapse suffix like " (2)", " (15)" etc. */
@@ -417,28 +438,6 @@ public class ChatUtil
         Matcher m = COLLAPSE_PATTERN.matcher(s);
         return m.find() ? m.group() : null;
     }
-
-    /** Message types whose text a player typed, as opposed to the game composing it */
-    private static final Set<ChatMessageType> PLAYER_TYPED_MESSAGETYPES = EnumSet.of(
-        ChatMessageType.PUBLICCHAT,
-        ChatMessageType.MODCHAT,
-        ChatMessageType.PRIVATECHAT,
-        ChatMessageType.PRIVATECHATOUT,
-        ChatMessageType.MODPRIVATECHAT,
-        ChatMessageType.FRIENDSCHAT,
-        ChatMessageType.CLAN_CHAT,
-        ChatMessageType.CLAN_GUEST_CHAT,
-        ChatMessageType.CLAN_GIM_CHAT,
-        ChatMessageType.AUTOTYPER,
-        ChatMessageType.MODAUTOTYPER
-    );
-
-    /** Player-typed types the game may prefix with a mod icon ("IMG:x|message") */
-    private static final Set<ChatMessageType> MOD_MESSAGETYPES = EnumSet.of(
-        ChatMessageType.MODCHAT,
-        ChatMessageType.MODPRIVATECHAT,
-        ChatMessageType.MODAUTOTYPER
-    );
 
     /** Message types that ChatFilterPlugin considers collapsible (game message types) */
     private static final Set<ChatMessageType> COLLAPSIBLE_MESSAGETYPES = EnumSet.of(
@@ -481,23 +480,29 @@ public class ChatUtil
         SenderReceiver senderReceiver = ChatUtil.getSenderAndReceiver(e, localPlayerName);
 
         ChatMessageType type = e.getType();
-        String originalMsg = e.getMessage();
-        // Use filtered message if provided, otherwise use original
-        String msg = filteredMessage != null ? filteredMessage : originalMsg;
-        String[] params = msg.split("\\|", 3);
+        // What the chatbox would show, including edits other plugins made (emojis)
+        String shownMsg = getShownMessage(e);
+        // Use filtered message if provided, otherwise the shown text
+        String msg = filteredMessage != null ? filteredMessage : shownMsg;
         String receiverName = senderReceiver.getReceiverName();
         String senderName = senderReceiver.getSenderName();
         int senderIconId = senderReceiver.getSenderIconId();
         String prefix = ChatUtil.getCustomPrefix(e);
 
-        if (type == ChatMessageType.DIALOG) {
-            senderName = ColorUtil.wrapWithColorTag(params.length > 1 ? params[params.length - 2] : senderName, Color.CYAN);
+        // An NPC's speaker comes from the text (without one the game shows the text alone). It
+        // is only drawn: an NPC is no one to message, so it is not the line's sender
+        String shownName = senderName;
+        if (isNpcMessage(type)) {
+            String speaker = ChatLineParts.of(type, msg).getSpeaker();
+            shownName = StringUtil.isNullOrEmpty(speaker) ? null : ColorUtil.wrapWithColorTag(speaker, Color.CYAN);
+            senderName = null;
         }
 
         ChatMessageBuilder senderBuilder = new ChatMessageBuilder();
 
-        if (!StringUtil.isNullOrEmpty(senderName)) {
+        if (!StringUtil.isNullOrEmpty(shownName)) {
             // Rank icon (clan/friends chat) renders first, before account-type icons.
+            // An NPC speaker has no sender, and so no rank
             if (chatIconManager != null) {
                 int rankIconId = getRankIconId(type, senderName, client, chatIconManager);
                 if (rankIconId > -1)
@@ -508,22 +513,23 @@ public class ChatUtil
             for (int iconId : senderReceiver.getSenderIconIds()) {
                 senderBuilder.img(iconId);
             }
-            senderBuilder.append(senderName, false).append(": ");
+            senderBuilder.append(shownName, false).append(": ");
         }
 
         String senderPrefix = senderBuilder.build();
-        // Game messages carry color macros such as @mes_hl_red@ that the vanilla chatbox expands
-        String text = composeLineText(senderPrefix, ChatMacroUtil.expand(client, msg), type);
+        String text = composeLineText(senderPrefix, msg, type, client, localPlayerName);
 
-        // Generate duplicate key from name + original message (for collapse detection)
-        String duplicateKey = e.getName() + ":" + originalMsg;
+        // Generate duplicate key from name + original message (for collapse detection). It keeps
+        // the event's own text, not the shown text: "Mark spam" stores the part after the colon
+        // and SpamCorpusFilter matches it against ChatMessage#getMessage()
+        String duplicateKey = e.getName() + ":" + e.getMessage();
 
         // Check if the filtered message has a collapse suffix like " (2)"
         // Only detect collapse for COLLAPSIBLE_MESSAGETYPES (game message types)
-        boolean collapsed = filteredMessage != null && originalMsg != null
+        boolean collapsed = filteredMessage != null && shownMsg != null
             && COLLAPSIBLE_MESSAGETYPES.contains(type)
             && COLLAPSE_PATTERN.matcher(filteredMessage).find()
-            && !originalMsg.equals(filteredMessage); // only if filtered differs from original
+            && !shownMsg.equals(filteredMessage); // only if a filter changed the text
 
         // Track the backing MessageNode so lines can be rebuilt when other
         // plugins edit the node after the fact (e.g. Chat Commands, issue #20)
@@ -543,75 +549,31 @@ public class ChatUtil
 
     /**
      * Compose the rendered line text from an already-composed sender prefix (icons + name + ": ",
-     * may be null or empty) and the raw message body. Splits off mod icon params ("IMG:x|message")
-     * the same way message capture does, so refreshed lines render identically to captured ones.
-     * Broadcast values instead carry a trailing newspost url code ("display text|c") which is
-     * dropped from the rendered text.
+     * may be null or empty) and the raw message body, the way the game's chatbox shows it: the
+     * hidden parts are split off ({@link ChatLineParts}), a broadcast that links to a web page
+     * gets the chain link icon, and the game's markup and color macros are expanded. Message
+     * capture and the rebuild of an edited line both use it, so they render identically.
      */
-    public static String composeLineText(@Nullable String senderPrefix, @Nullable String msg, @Nullable ChatMessageType type) {
-        if (msg == null)
-            msg = "";
+    public static String composeLineText(@Nullable String senderPrefix, @Nullable String msg,
+                                         ChatMessageType type, Client client, @Nullable String localPlayerName) {
+        ChatLineParts parts = ChatLineParts.of(type, msg);
+        String message = parts.getText();
+        if (type == ChatMessageType.BROADCAST && hasBroadcastLink(client, parts.getData())) {
+            // The game marks a broadcast that links to a web page with a chain link icon
+            message = "<img=" + IconID.CHAIN_LINK.getIndex() + "> " + message;
+        }
+
+        // Game messages carry markup such as <int_0=500000><int_0:spacer> and color macros
+        // such as @mes_hl_red@ that the vanilla chatbox expands
+        message = ChatMarkupUtil.format(message, ChatMarkupUtil.DEFAULT_PRONOUN, localPlayerName);
+        message = ChatMacroUtil.expand(client, message);
 
         ChatMessageBuilder builder = new ChatMessageBuilder();
         if (!StringUtil.isNullOrEmpty(senderPrefix)) {
             builder.append(senderPrefix, false);
         }
-
-        if (type == ChatMessageType.BROADCAST) {
-            String display = getBroadcastDisplayText(msg);
-            if (display != null) {
-                builder.append(display, false);
-                return builder.build();
-            }
-        }
-
-        String message = msg;
-        String[] params = msg.split("\\|", 3);
-        // Players can type '|' themselves, so in their messages it only separates params
-        // for the game's own "IMG:x|" on mod messages; anyone else could fake a mod icon
-        boolean hasParams = params.length > 1 && (!PLAYER_TYPED_MESSAGETYPES.contains(type)
-            || (MOD_MESSAGETYPES.contains(type) && params[0].startsWith("IMG:")));
-        if (hasParams) {
-            int icon = ChatUtil.getModImageId(params[0]);
-            if (icon != -1) {
-                builder.img(icon);
-            }
-
-            // message should always be last; in a player's message only the game's own
-            // "IMG:x|" is a param, so any pipe after it belongs to the text
-            message = PLAYER_TYPED_MESSAGETYPES.contains(type)
-                ? msg.substring(msg.indexOf('|') + 1)
-                : params[params.length - 1];
-        }
-
         builder.append(message, false);
         return builder.build();
-    }
-
-    /**
-     * Clickable broadcast values are "display text|c" (cs2 proc chat_broadcast_parseurl):
-     * the char after the trailing pipe is looked up in this alphabet and the resulting index
-     * keys the newspost URL game enum (BROADCAST_URL_ENUM_ID, which has no EnumID constant).
-     * We parse end-anchored on purpose - see getBroadcastUrlIndex.
-     */
-    public static final String BROADCAST_URL_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz";
-    public static final int BROADCAST_URL_ENUM_ID = 63;
-
-    /**
-     * Returns the newspost url-code index of a broadcast value, or -1 when it carries none.
-     * The code is a single trailing char after a '|' ("display text|c"); anchoring on the last
-     * pipe keeps display texts that themselves contain a '|' intact.
-     */
-    public static int getBroadcastUrlIndex(@Nullable String value) {
-        if (value == null || value.length() < 2 || value.charAt(value.length() - 2) != '|')
-            return -1;
-        return BROADCAST_URL_ALPHABET.indexOf(value.charAt(value.length() - 1));
-    }
-
-    /** Returns the display text of a broadcast value carrying a url code, or null otherwise. */
-    public static @Nullable String getBroadcastDisplayText(@Nullable String value) {
-        int index = getBroadcastUrlIndex(value);
-        return index >= 0 ? value.substring(0, value.length() - 2) : null;
     }
 
     /**
@@ -864,6 +826,18 @@ public class ChatUtil
 
     private static Set<Widget> newWidgetSet() {
         return Collections.newSetFromMap(new IdentityHashMap<>());
+    }
+
+    /**
+     * The message text the game's chatbox will show. Other RuneLite plugins edit the
+     * message node while handling the event before Modern Chat sees it (the Emoji plugin
+     * swaps ":)" for an emoji icon), and those edits live only in the node, not in
+     * {@link ChatMessage#getMessage()}.
+     */
+    public static String getShownMessage(ChatMessage e) {
+        MessageNode node = e.getMessageNode();
+        String value = node != null ? node.getValue() : null;
+        return value != null ? value : e.getMessage();
     }
 
     public static boolean isNpcMessage(ChatMessage e) {

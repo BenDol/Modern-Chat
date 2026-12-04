@@ -126,7 +126,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @ConfigItem(
         keyName = Keys.featureRedesign_DefaultChatMode,
         name = "Default Chat Mode",
-        description = "Default chat mode when opening a new tab",
+        description = "The tab shown at login. Public (and Private) open the All tab; a channel that is still loading at login opens once it loads.",
         position = 1,
         section = modernChatSection
     )
@@ -1466,7 +1466,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @ConfigItem(
         keyName = Keys.filters_VanillaTabFilterEnabled,
         name = "Vanilla Tab Filter",
-        description = "Honour the OSRS Game-tab filter dropdown (On/Filtered/Off): Filtered hides flavor text like 'You catch a shrimp.', Off hides all game messages",
+        description = "Honour the OSRS Game-tab filter (On/Filtered): Filtered hides flavor text like 'You catch a shrimp.'",
         position = 4,
         section = filtersSection
     )

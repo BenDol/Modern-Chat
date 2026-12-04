@@ -5,6 +5,7 @@ import com.modernchat.service.filter.AreaMutePluginFilter;
 import com.modernchat.service.filter.ChatFilterPluginFilter;
 import com.modernchat.service.filter.SpamCorpusFilter;
 import com.modernchat.service.filter.VanillaChatFilter;
+import com.modernchat.util.ChatUtil;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.client.eventbus.EventBus;
@@ -55,16 +56,29 @@ public class MessageFilterService implements ChatService {
     }
 
     /**
-     * Run all registered filters on the given message.
+     * Run all registered filters on the given message. Filters start from the text the
+     * game's chatbox would show, so edits other plugins made (emojis) survive filtering.
      *
      * @param message the ChatMessage event
      * @return the filtered text, or null if the message should be blocked
      */
     public @Nullable String filterMessage(ChatMessage message) {
-        if (!config.filters_Enabled())
-            return message.getMessage();
+        return filterMessage(message, ChatUtil.getShownMessage(message));
+    }
 
-        String text = message.getMessage();
+    /**
+     * Run all registered filters on the given message, starting from {@code text} rather
+     * than what the message node shows (a rebuilt line starts from the node's RuneLite-format
+     * text, which the node value does not carry).
+     *
+     * @param message the ChatMessage event
+     * @param text the text the filters start from
+     * @return the filtered text, or null if the message should be blocked
+     */
+    public @Nullable String filterMessage(ChatMessage message, String text) {
+        if (!config.filters_Enabled())
+            return text;
+
         for (MessageFilter filter : filters) {
             if (!filter.isEnabled())
                 continue;

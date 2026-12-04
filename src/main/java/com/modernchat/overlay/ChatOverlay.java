@@ -16,6 +16,7 @@ import com.modernchat.draw.Dropdown;
 import com.modernchat.draw.DropdownItem;
 import com.modernchat.draw.Padding;
 import com.modernchat.draw.RichLine;
+import com.modernchat.draw.RichTextParser;
 import com.modernchat.draw.RowHit;
 import com.modernchat.draw.Tab;
 import com.modernchat.draw.TextSegment;
@@ -38,6 +39,7 @@ import com.modernchat.service.RsnHiderService;
 import com.modernchat.service.MessageService.SubmitResult;
 import com.modernchat.service.SpamFilterService;
 import com.modernchat.util.CanvasDrag;
+import com.modernchat.util.ChatLineParts;
 import com.modernchat.util.ChatUtil;
 import com.modernchat.util.ClientUtil;
 import com.modernchat.util.MathUtil;
@@ -48,9 +50,7 @@ import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
-import net.runelite.api.EnumComposition;
 import net.runelite.api.FriendsChatManager;
-import net.runelite.api.FriendsChatRank;
 import net.runelite.api.GameState;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
@@ -193,6 +193,12 @@ public class ChatOverlay extends OverlayPanel
 
     // Debounce for the render() All-tab fallback so a bad state can't warn every frame
     private boolean allTabFallbackAttempted = false;
+
+    // Default Chat Mode channel whose tab did not exist yet when the default tab was picked
+    // (the clan channel loads a little after login); opened if its tab appears in time
+    private static final long PENDING_DEFAULT_TAB_MS = 30_000;
+    private volatile ChatMode pendingDefaultMode = null;
+    private volatile long pendingDefaultUntil = 0;
 
     // Input box state
     private final Rectangle inputBounds = new Rectangle();
@@ -401,7 +407,7 @@ public class ChatOverlay extends OverlayPanel
 
         ChatProxy chatProxy = chatProxyProvider.get();
         clientThread.invoke(() -> setHidden(config.isStartHidden()));
-        clientThread.invokeAtTickEnd(() -> selectTab(config.getDefaultChatMode()));
+        clientThread.invokeAtTickEnd(this::selectDefaultTab);
     }
 
     public void shutDown() {
@@ -465,15 +471,11 @@ public class ChatOverlay extends OverlayPanel
             widgetBucket.refreshInterfaceOcclusion();
 
         if (messageContainer == null) {
-            selectTab(config.getDefaultChatMode());
-
-            // The default mode may have no tab (e.g. PUBLIC is replaced by the All tab),
-            // so fall back to the All tab rather than never rendering the overlay again.
             // Only attempt once until refreshTabs runs again, so a pathological state
-            // can't warn every frame.
-            if (messageContainer == null && !allTabFallbackAttempted) {
+            // (no All tab) can't warn every frame
+            if (!allTabFallbackAttempted) {
                 allTabFallbackAttempted = true;
-                selectTabByKey(ALL_TAB_KEY);
+                selectDefaultTab();
             }
 
             if (messageContainer == null)
@@ -579,8 +581,53 @@ public class ChatOverlay extends OverlayPanel
         return font;
     }
 
+    /**
+     * Opens the tab the Default Chat Mode setting names. Public chat lives in the All tab.
+     * A channel the player is not in yet opens the All tab, and its own tab is opened if it
+     * appears soon after (see {@link #selectPendingDefaultTab()}).
+     */
     public void selectDefaultTab() {
-        selectTab(config.getDefaultChatMode());
+        ChatMode mode = config.getDefaultChatMode();
+        String key = defaultTabKey(mode);
+        pendingDefaultMode = null;
+        if (key == null || !tabsByKey.containsKey(key)) {
+            selectTabByKey(ALL_TAB_KEY);
+            if (key != null) {
+                pendingDefaultUntil = System.currentTimeMillis() + PENDING_DEFAULT_TAB_MS;
+                pendingDefaultMode = mode;
+            }
+            return;
+        }
+        selectTabByKey(key);
+    }
+
+    /** The tab key for a Default Chat Mode, or null when that mode is shown in the All tab. */
+    static @Nullable String defaultTabKey(@Nullable ChatMode mode) {
+        // Public has no tab of its own and private chat has one tab per player
+        if (mode == null || mode == ChatMode.PUBLIC || mode == ChatMode.PRIVATE)
+            return null;
+        return tabKey(mode);
+    }
+
+    /**
+     * Opens a default channel tab that was missing when the default tab was picked, once the
+     * channel loads. Joining the channel later in the session does not switch tabs.
+     */
+    private void selectPendingDefaultTab() {
+        ChatMode mode = pendingDefaultMode;
+        if (mode == null)
+            return;
+        if (System.currentTimeMillis() > pendingDefaultUntil) {
+            pendingDefaultMode = null;
+            return;
+        }
+        String key = defaultTabKey(mode);
+        if (key == null || !tabsByKey.containsKey(key))
+            return;
+        pendingDefaultMode = null;
+        // Only while the fallback All tab is still showing
+        if (activeTab != null && ALL_TAB_KEY.equals(activeTab.getKey()))
+            selectTabByKey(key);
     }
 
     public void selectTab(ChatMode chatMode) {
@@ -1239,6 +1286,8 @@ public class ChatOverlay extends OverlayPanel
             selectTabByKey(ALL_TAB_KEY);
         }
 
+        selectPendingDefaultTab();
+
         // Handle Game tab (read-only, static)
         if (config.isGameTabEnabled()) {
             if (!tabsByKey.containsKey(GAME_TAB_KEY)) {
@@ -1328,6 +1377,9 @@ public class ChatOverlay extends OverlayPanel
         int tabIndex = -1;
         Tab nextTab = null;
         Tab tab = tabsByKey.remove(key);
+        // Only closing the shown tab moves the selection; closing one in the background
+        // leaves the player on the tab they are reading
+        boolean wasShown = tab != null && tab.equals(activeTab);
         if (tab != null) {
             tabIndex = tabOrder.indexOf(tab);
             if (tabIndex >= 0 && tabIndex < tabOrder.size() - 1) {
@@ -1362,7 +1414,7 @@ public class ChatOverlay extends OverlayPanel
             }
         }
 
-        if (nextTab != null && tab == activeTab) {
+        if (wasShown && nextTab != null) {
             selectTab(nextTab);
         }
 
@@ -1376,7 +1428,8 @@ public class ChatOverlay extends OverlayPanel
     /**
      * Rebuilds the channel tabs only when the joined channels differ from the current tabs.
      * Use for events that can fire without a real join or leave (e.g. friends chat resyncs),
-     * since a full refresh re-selects tabs and would move the player off the one they are on.
+     * since a full refresh rebuilds the channel tabs and would move a player off the channel tab
+     * they are reading.
      */
     public void refreshTabsIfModesChanged() {
         if (!computeAvailableModes().equals(availableChatModes))
@@ -1718,16 +1771,6 @@ public class ChatOverlay extends OverlayPanel
                         selectPrivateTab(targetName);
                         focusInput();
                     });
-
-                // Add kick option for Friends Chat messages if user has permission
-                if (ChatUtil.isFriendsChatMessage(hit.getLine().getType()) && canKickFromFriendsChat()) {
-                    /*final String kickTarget = targetName;
-                    rootMenu.createMenuEntry(3)
-                        .setOption("Kick " + ColorUtil.wrapWithColorTag(kickTarget, Color.RED))
-                        .setType(MenuAction.RUNELITE)
-                        .onClick(me -> kickFromFriendsChat(kickTarget));*/
-                    // TODO: figure out how we can invoke a kick without sending an event to the server?
-                }
             }
         }
 
@@ -1787,7 +1830,8 @@ public class ChatOverlay extends OverlayPanel
                 .setType(MenuAction.RUNELITE)
                 .onClick(me -> eventBus.post(new SetPeekSourceEvent(hovered.getKey())));
 
-            // Vanilla Game-tab filter mode (mirrors the OSRS chatbox dropdown). The varbit is
+            // Vanilla Game-tab filter mode (mirrors the OSRS chatbox dropdown: the game's
+            // setting is a single bit, so On and Filtered are its only modes). The varbit is
             // server-synced at login but vanilla writes it client-only mid-session, so a direct
             // setVarbit on the client thread reproduces the in-game tab click.
             if (GAME_TAB_KEY.equals(hovered.getKey())) {
@@ -1795,7 +1839,6 @@ public class ChatOverlay extends OverlayPanel
                 // Flat entries (RuneLite's mini-menu doesn't support 3-deep submenus reliably).
                 index = addGameFilterOption(sub, 0, "Filter: On", currentMode, index);
                 index = addGameFilterOption(sub, 1, "Filter: Filtered", currentMode, index);
-                index = addGameFilterOption(sub, 2, "Filter: Off", currentMode, index);
             }
         }
 
@@ -1821,28 +1864,6 @@ public class ChatOverlay extends OverlayPanel
     private String getLocalPlayerName() {
         Player lp = client.getLocalPlayer();
         return lp != null && lp.getName() != null ? Text.removeTags(lp.getName()) : "Player";
-    }
-
-    private boolean canKickFromFriendsChat() {
-        FriendsChatManager fcManager = client.getFriendsChatManager();
-        if (fcManager == null) {
-            return false;
-        }
-        FriendsChatRank myRank = fcManager.getMyRank();
-        FriendsChatRank kickRank = fcManager.getKickRank();
-        if (myRank == null || kickRank == null) {
-            return false;
-        }
-        return myRank.compareTo(kickRank) >= 0;
-    }
-
-    private void kickFromFriendsChat(String name) {
-        if (name == null || name.isBlank()) {
-            return;
-        }
-        clientThread.invokeLater(() -> {
-            client.runScript(ScriptID.FRIENDS_CHAT_SEND_KICK, name);
-        });
     }
 
     public void inputTick() {
@@ -2534,7 +2555,7 @@ public class ChatOverlay extends OverlayPanel
     private String buildPlainRowText(RichLine rl) {
         StringBuilder sb = new StringBuilder();
         for (TextSegment ts : rl.getSegs()) sb.append(ts.getText());
-        return sb.toString();
+        return RichTextParser.toPlainText(sb.toString());
     }
 
     private int addGameFilterOption(Menu menu, int mode, String label, int currentMode, int index) {
@@ -2581,7 +2602,8 @@ public class ChatOverlay extends OverlayPanel
 
     /**
      * Resolves the newspost URL of a broadcast line from its MessageNode's raw value
-     * ("display text|c"), or null when the line carries no resolvable url code.
+     * ("display text|c"), or null when the line carries no resolvable link code. Runs on the
+     * client thread (menu opening), which the game's link table lookup needs.
      */
     private @Nullable String resolveNewspostUrl(RichLine rl) {
         if (rl == null)
@@ -2590,14 +2612,8 @@ public class ChatOverlay extends OverlayPanel
         // The client may reuse node objects; only trust one that still carries the captured id
         if (node == null || node.getId() != rl.getMessageNodeId())
             return null;
-        int index = ChatUtil.getBroadcastUrlIndex(node.getValue());
-        if (index < 0)
-            return null;
-        EnumComposition urlEnum = client.getEnum(ChatUtil.BROADCAST_URL_ENUM_ID);
-        if (urlEnum == null)
-            return null;
-        // A missing key yields the enum's default string, not a URL
-        String url = urlEnum.getStringValue(index);
+        String linkCode = ChatLineParts.of(ChatMessageType.BROADCAST, node.getValue()).getData();
+        String url = ChatUtil.getBroadcastLink(client, linkCode);
         return url != null && (url.startsWith("http://") || url.startsWith("https://")) ? url : null;
     }
 
@@ -3380,6 +3396,7 @@ public class ChatOverlay extends OverlayPanel
 
                 // Only select if we did not drop/reorder
                 if (!didReorder && pendingSelectTabKey != null) {
+                    pendingDefaultMode = null; // the player's own pick wins over a late default
                     selectTabByKey(pendingSelectTabKey);
                 }
 
