@@ -3154,6 +3154,15 @@ public class ChatOverlay extends OverlayPanel
             // Anchors a text selection or tab drag that may follow
             java.awt.Point p = drag.begin(client, e);
             boolean occluded = isPointOccluded(p);
+            if (e.getButton() == MouseEvent.BUTTON1 && log.isDebugEnabled()) {
+                String area = !viewport.contains(p) ? "outside chat"
+                    : occluded ? "covered by an interface"
+                    : tabsBarBounds.contains(p) ? "tab bar"
+                    : inputBounds.contains(p) ? "input box"
+                    : "message area";
+                log.debug("[focus-debug] Left press at {},{} in {} (inputFocused={}, menuOpen={}, preserveFocus={})",
+                    p.x, p.y, area, inputFocused, client.isMenuOpen(), config.isPreserveFocusOnOutsideClick());
+            }
 
             // Handle filter dropdown clicks first (it's rendered on top)
             if (filterDropdown != null && filterDropdown.isVisible()) {
