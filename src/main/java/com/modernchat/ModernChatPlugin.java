@@ -324,9 +324,11 @@ public class ModernChatPlugin extends Plugin {
 	/**
 	 * Dev-only (::testbroadcast): conjures a fake broadcast the same way the server
 	 * does, so the banner and its clickable newspost line can be tested on demand.
+	 * Commands arrive from inside the chat input script and scripts are not reentrant,
+	 * so SPLITPM_CHANGED waits for the tick end, when no script is running.
 	 */
 	private void conjureTestBroadcast() {
-		clientThread.invoke(() -> {
+		clientThread.invokeAtTickEnd(() -> {
 			client.addChatMessage(ChatMessageType.BROADCAST, "",
 				"Test broadcast: banner layering check - click here to read more.|0", null);
 			client.setVarcIntValue(VarClientID.CHAT_LASTBROADCAST_TIME, client.getGameCycle());

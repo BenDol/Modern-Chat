@@ -64,6 +64,9 @@ public class KeyRemappingService implements ChatService {
     // ScriptPostFired synchronously, which would otherwise recurse back into
     // relockChat() before the lock is observable. Client thread only.
     private boolean relocking = false;
+    // True while a relock is queued from ScriptPostFired, so a burst of chatbox
+    // scripts queues one. Client thread only.
+    private boolean relockQueued = false;
     // Dirty flag gating the ClientTick relock backstop so steady-state ticks
     // exit on a single boolean read. Set from the script/toggle event paths.
     private volatile boolean relockCheckPending = false;
@@ -197,9 +200,9 @@ public class KeyRemappingService implements ChatService {
      * Re-assert the chat lock when the client re-opens or rebuilds the vanilla chat
      * input while the user has chat closed - dialogs, clue scrolls and vanilla chat
      * tab switches all do this (#43). Fails open whenever the chatbox may be hosting
-     * a legitimate prompt. MUST be called on the client thread. The relocking guard
-     * makes the ScriptPostFired re-entry caused by our own MESSAGE_LAYER_CLOSE a
-     * no-op instead of unbounded recursion.
+     * a legitimate prompt. MUST be called on the client thread, outside any running
+     * script: scripts are not reentrant, so script events queue it (queueRelock). The
+     * relocking guard keeps our own MESSAGE_LAYER_CLOSE from queueing another relock.
      */
     public void relockChat() {
         if (relocking || !enabled || isTyping())
@@ -316,9 +319,24 @@ public class KeyRemappingService implements ChatService {
             case ScriptID.BUILD_CHATBOX:
             case ScriptID.CHAT_TEXT_INPUT_REBUILD:
                 relockCheckPending = true;
-                relockChat();
+                queueRelock();
                 break;
         }
+    }
+
+    /**
+     * Relocks once the script that fired the event has returned. ScriptPostFired is
+     * posted while that script is still on the stack, and running a script from
+     * inside another one is not allowed.
+     */
+    private void queueRelock() {
+        if (relocking || relockQueued)
+            return;
+        relockQueued = true;
+        clientThread.invokeLater(() -> {
+            relockQueued = false;
+            relockChat();
+        });
     }
 
     @Subscribe
