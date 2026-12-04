@@ -1361,7 +1361,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @ConfigItem(
         keyName = Keys.filters_VanillaTabFilterEnabled,
         name = "Vanilla Tab Filter",
-        description = "Honour the OSRS Game-tab filter dropdown (On/Filtered/Off): Filtered hides flavor text like 'You catch a shrimp.', Off hides all game messages",
+        description = "Honour the OSRS Game-tab filter (On/Filtered): Filtered hides flavor text like 'You catch a shrimp.'",
         position = 4,
         section = filtersSection
     )

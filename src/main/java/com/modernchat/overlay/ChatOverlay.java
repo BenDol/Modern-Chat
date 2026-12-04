@@ -1229,6 +1229,9 @@ public class ChatOverlay extends OverlayPanel
         int tabIndex = -1;
         Tab nextTab = null;
         Tab tab = tabsByKey.remove(key);
+        // Only closing the shown tab moves the selection; closing one in the background
+        // leaves the player on the tab they are reading
+        boolean wasShown = tab != null && tab.equals(activeTab);
         if (tab != null) {
             tabIndex = tabOrder.indexOf(tab);
             if (tabIndex >= 0 && tabIndex < tabOrder.size() - 1) {
@@ -1262,7 +1265,7 @@ public class ChatOverlay extends OverlayPanel
             }
         }
 
-        if (nextTab != null) {
+        if (wasShown && nextTab != null) {
             selectTab(nextTab);
         }
 
@@ -1276,7 +1279,8 @@ public class ChatOverlay extends OverlayPanel
     /**
      * Rebuilds the channel tabs only when the joined channels differ from the current tabs.
      * Use for events that can fire without a real join or leave (e.g. friends chat resyncs),
-     * since a full refresh re-selects tabs and would move the player off the one they are on.
+     * since a full refresh rebuilds the channel tabs and would move a player off the channel tab
+     * they are reading.
      */
     public void refreshTabsIfModesChanged() {
         if (!computeAvailableModes().equals(availableChatModes))
@@ -1644,7 +1648,8 @@ public class ChatOverlay extends OverlayPanel
                 .setType(MenuAction.RUNELITE)
                 .onClick(me -> eventBus.post(new SetPeekSourceEvent(hovered.getKey())));
 
-            // Vanilla Game-tab filter mode (mirrors the OSRS chatbox dropdown). The varbit is
+            // Vanilla Game-tab filter mode (mirrors the OSRS chatbox dropdown: the game's
+            // setting is a single bit, so On and Filtered are its only modes). The varbit is
             // server-synced at login but vanilla writes it client-only mid-session, so a direct
             // setVarbit on the client thread reproduces the in-game tab click.
             if (GAME_TAB_KEY.equals(hovered.getKey())) {
@@ -1652,7 +1657,6 @@ public class ChatOverlay extends OverlayPanel
                 // Flat entries (RuneLite's mini-menu doesn't support 3-deep submenus reliably).
                 index = addGameFilterOption(sub, 0, "Filter: On", currentMode, index);
                 index = addGameFilterOption(sub, 1, "Filter: Filtered", currentMode, index);
-                index = addGameFilterOption(sub, 2, "Filter: Off", currentMode, index);
             }
         }
 
