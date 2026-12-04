@@ -2016,6 +2016,19 @@ public class ChatOverlay extends OverlayPanel
         lastBlinkMs = 0;
     }
 
+    /**
+     * Unfocuses the input after a click took focus away from it, inside the chat or out, and
+     * tells listeners the player stopped typing so Key Remapping gives the camera keys back.
+     * Returns whether the input was focused.
+     */
+    private boolean releaseInputFocus() {
+        boolean wasFocused = inputFocused;
+        unfocusInput();
+        if (wasFocused)
+            eventBus.post(new ChatToggleEvent(true));
+        return wasFocused;
+    }
+
     private void setInputFocused(boolean focused) {
         if (inputFocused == focused)
             return;
@@ -3202,13 +3215,8 @@ public class ChatOverlay extends OverlayPanel
                     setHidden(true);
                     eventBus.post(new ChatToggleEvent(true));
                 } else if (!config.isPreserveFocusOnOutsideClick()) {
-                    boolean wasFocused = inputFocused;
-                    unfocusInput();
-                    if (wasFocused) {
-                        eventBus.post(new ChatToggleEvent(true));
-                    }
-                    log.debug("[focus-debug] Click outside chat unfocused the input (wasFocused={}, ChatToggleEvent posted={})",
-                        wasFocused, wasFocused);
+                    boolean wasFocused = releaseInputFocus();
+                    log.debug("[focus-debug] Click outside chat unfocused the input (wasFocused={})", wasFocused);
                 }
                 return false;
             }
@@ -3299,10 +3307,8 @@ public class ChatOverlay extends OverlayPanel
                 return false;
             } else {
                 if (e.getButton() == MouseEvent.BUTTON1 && !config.isPreserveFocusOnOutsideClick()) {
-                    boolean wasFocused = inputFocused;
-                    setInputFocused(false);
-                    log.debug("[focus-debug] Click inside chat unfocused the input (wasFocused={}, ChatToggleEvent posted=false)",
-                        wasFocused);
+                    boolean wasFocused = releaseInputFocus();
+                    log.debug("[focus-debug] Click inside chat unfocused the input (wasFocused={})", wasFocused);
                 }
             }
             return false;
