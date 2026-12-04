@@ -272,11 +272,13 @@ public class KeyRemappingService implements ChatService {
             return;
 
         relockCheckPending = true;
+        boolean typingBefore = typing;
         if (e.isHidden()) {
             lockChat();
         } else {
             unlockChat();
         }
+        log.debug("[focus-debug] ChatToggleEvent(hidden={}): typing {} -> {}", e.isHidden(), typingBefore, typing);
     }
 
     @Subscribe

@@ -3198,6 +3198,8 @@ public class ChatOverlay extends OverlayPanel
                     if (wasFocused) {
                         eventBus.post(new ChatToggleEvent(true));
                     }
+                    log.debug("[focus-debug] Click outside chat unfocused the input (wasFocused={}, ChatToggleEvent posted={})",
+                        wasFocused, wasFocused);
                 }
                 return false;
             }
@@ -3287,8 +3289,12 @@ public class ChatOverlay extends OverlayPanel
                 }
                 return false;
             } else {
-                if (e.getButton() == MouseEvent.BUTTON1 && !config.isPreserveFocusOnOutsideClick())
+                if (e.getButton() == MouseEvent.BUTTON1 && !config.isPreserveFocusOnOutsideClick()) {
+                    boolean wasFocused = inputFocused;
                     setInputFocused(false);
+                    log.debug("[focus-debug] Click inside chat unfocused the input (wasFocused={}, ChatToggleEvent posted=false)",
+                        wasFocused);
+                }
             }
             return false;
         }
