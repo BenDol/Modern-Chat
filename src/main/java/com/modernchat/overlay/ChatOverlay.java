@@ -2048,6 +2048,16 @@ public class ChatOverlay extends OverlayPanel
             eventBus.post(new ChatToggleEvent(true));
     }
 
+    /**
+     * The other half of releaseInputFocus(): a click that focused the input (on the input
+     * or a tab) tells listeners the player is typing again, so Key Remapping stops turning
+     * the letters they type into camera keys.
+     */
+    private void noteInputFocusTaken(boolean wasFocused) {
+        if (!wasFocused && inputFocused)
+            eventBus.post(new ChatToggleEvent(false));
+    }
+
     private void setInputFocused(boolean focused) {
         if (inputFocused == focused)
             return;
@@ -3287,7 +3297,9 @@ public class ChatOverlay extends OverlayPanel
             // Input focus + selection: LMB only
             if (inputBounds.contains(p)) {
                 if (e.getButton() == MouseEvent.BUTTON1) {
+                    boolean wasFocused = inputFocused;
                     setInputFocused(true);
+                    noteInputFocusTaken(wasFocused);
 
                     // caret/selection update
                     FontMetrics fm = inputFontMetrics;
@@ -3404,7 +3416,9 @@ public class ChatOverlay extends OverlayPanel
                 // Only select if we did not drop/reorder
                 if (!didReorder && pendingSelectTabKey != null) {
                     pendingDefaultMode = null; // the player's own pick wins over a late default
+                    boolean wasFocused = inputFocused;
                     selectTabByKey(pendingSelectTabKey);
+                    noteInputFocusTaken(wasFocused);
                 }
 
                 // reset drag state

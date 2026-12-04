@@ -1372,7 +1372,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @ConfigItem(
         keyName = Keys.featureToggle_OpenOnTypedKeys,
         name = "Open Chat On / : !",
-        description = "Open the chat with the pressed character pre-typed in the input box when /, : or ! is pressed while the chat is hidden or unfocused",
+        description = "Pressing /, : or ! while the chat is hidden or unfocused opens the chat, keeping the key you pressed",
         position = 2,
         section = toggleChatSection
     )

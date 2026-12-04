@@ -22,6 +22,9 @@ public final class RichLine
     private String duplicateKey;
     /** True if this message has a collapse count suffix like " (2)" */
     private boolean collapsed;
+    /** True for a row after the first of a message the game split at <br> or <n>; it sits
+     *  flush under the row above, with no message spacing between them */
+    private boolean continuesMessage;
     /** When non-zero, replaces timestamp as the per-line fade clock base so suppressed
      *  lines inherit the current overlay fade instead of reviving it */
     private long fadeStartOverrideMs;

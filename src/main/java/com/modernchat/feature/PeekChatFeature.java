@@ -97,7 +97,12 @@ public class PeekChatFeature extends AbstractChatFeature<PeekChatFeatureConfig>
 	}
 
 	/** rebuildpmbox lays each of the 5 line slots out as 4 dynamic children of the pm container */
-	private static final int PM_LINE_SLOTS = 5;
+	/** The op component of each line slot, PM1..PM5; it carries the line's right-click actions */
+	private static final int[] PM_SLOT_OPS = {
+		InterfaceID.PmChat.PM1, InterfaceID.PmChat.PM2, InterfaceID.PmChat.PM3,
+		InterfaceID.PmChat.PM4, InterfaceID.PmChat.PM5
+	};
+	private static final int PM_LINE_SLOTS = PM_SLOT_OPS.length;
 	private static final int PM_CHILDREN_PER_SLOT = 4;
 
 	@Inject private Client client;
@@ -541,8 +546,7 @@ public class PeekChatFeature extends AbstractChatFeature<PeekChatFeatureConfig>
 		int childMask = 0;
 		int opMask = 0;
 		for (int slot = 0; slot < PM_LINE_SLOTS; slot++) {
-			// The slot's op component (PM1..PM5) carries the line's right-click actions
-			Widget opWidget = client.getWidget(InterfaceID.PM_CHAT, slot + 1);
+			Widget opWidget = client.getWidget(PM_SLOT_OPS[slot]);
 			boolean hide = !isBannerSlot(opWidget, children, slot);
 			if (hide)
 				opMask |= 1 << slot;
@@ -582,7 +586,7 @@ public class PeekChatFeature extends AbstractChatFeature<PeekChatFeatureConfig>
 		for (int slot = 0; slot < PM_LINE_SLOTS; slot++) {
 			if ((hiddenOpMask & (1 << slot)) == 0)
 				continue;
-			Widget opWidget = client.getWidget(InterfaceID.PM_CHAT, slot + 1);
+			Widget opWidget = client.getWidget(PM_SLOT_OPS[slot]);
 			if (opWidget != null && opWidget.isSelfHidden())
 				opWidget.setHidden(false);
 		}

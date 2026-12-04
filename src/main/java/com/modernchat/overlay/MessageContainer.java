@@ -326,7 +326,7 @@ public class MessageContainer extends Overlay
             final List<VisualLine> all = flattenedRows;
             all.clear();
             boolean anyExpired = false;
-            int messageCount = 0;
+            int messageGaps = 0;
             for (RichLine rl : lines) {
                 if (rl.isExpired(now)) {
                     anyExpired = true;
@@ -351,12 +351,15 @@ public class MessageContainer extends Overlay
                         for (int i = 0; i < cache.size(); i++)
                             rowAlphas[rowBase + i] = lineAlpha;
                     }
+                    // Message spacing goes above each message, never between the rows of one
+                    final boolean gapAbove = rowBase > 0 && !rl.isContinuesMessage();
                     ensureRowStartCapacity(rowBase + cache.size());
                     for (int i = 0; i < cache.size(); i++) {
-                        rowStartsMessage[rowBase + i] = i == 0 && rowBase > 0;
+                        rowStartsMessage[rowBase + i] = i == 0 && gapAbove;
                         all.add(cache.get(i));
                     }
-                    messageCount++;
+                    if (gapAbove)
+                        messageGaps++;
                 }
             }
 
@@ -383,7 +386,7 @@ public class MessageContainer extends Overlay
                 lines.removeIf(rl -> rl.isExpired(now));
 
             // Measure content height and auto-stick to bottom when needed
-            contentHeightPx = all.size() * lineH + Math.max(0, messageCount - 1) * messageGap + 5;
+            contentHeightPx = all.size() * lineH + messageGaps * messageGap + 5;
 
             if (scrollOffsetPx == SCROLL_TO_BOTTOM_SENTINEL || (!userScrolled && contentHeightPx <= msgViewport.height)) {
                 scrollOffsetPx = Math.max(0, contentHeightPx - msgViewport.height);
@@ -767,7 +770,9 @@ public class MessageContainer extends Overlay
             rl.setNodeValueSnapshot(source.getNodeValueSnapshot());
             rl.setSenderPrefix(source.getSenderPrefix());
             rl.setLiveUpdating(source.isLiveUpdating());
-            rl.setTracked(true);
+            // A message split over several rows is not checked for edits: a rebuild only
+            // replaces this, its last row, so the rows above would keep the old text
+            rl.setTracked(!rl.isContinuesMessage());
         }
 
         // If this is a collapsed message (has count suffix), remove previous messages with same key
@@ -1012,6 +1017,7 @@ public class MessageContainer extends Overlay
             if (n > 0) {
                 pushRich(out);
                 out = newRow(type, timestamp, expiresAt);
+                out.setContinuesMessage(true);
             }
             out.getSegs().addAll(parsed.get(n));
         }
@@ -1381,6 +1387,7 @@ public class MessageContainer extends Overlay
         copy.setDuplicateKey(source.getDuplicateKey());
         copy.setCollapsed(source.isCollapsed());
         copy.setExpiresAt(source.getExpiresAt());
+        copy.setContinuesMessage(source.isContinuesMessage());
 
         // Text segments are safe to share. Icons are not: each container remembers the icon it
         // laid a line out with, to notice when the slot changes.
@@ -1452,11 +1459,13 @@ public class MessageContainer extends Overlay
             final List<VisualLine> cache = rl.getLineCache();
             if (cache == null || cache.isEmpty()) continue;
 
-            if (!firstMessage)
+            // Same rule as render(): a gap above each message, none between the rows of one
+            final boolean gapAbove = !firstMessage && !rl.isContinuesMessage();
+            if (gapAbove)
                 messageTop += messageGap;
             firstMessage = false;
 
-            if (relY < messageTop)
+            if (gapAbove && relY < messageTop)
                 return null; // in the gap between two messages
 
             final int n = cache.size();

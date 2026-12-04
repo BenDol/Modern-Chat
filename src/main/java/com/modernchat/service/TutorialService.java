@@ -101,8 +101,6 @@ public class TutorialService implements ChatService
                     .append(" you will see chat mode tabs open when you join them. Now lets try ")
                     .append(Color.ORANGE, "sending a message in chat"));
             }
-        } else {
-            log.warn("Unexpected tutorial state: {}", state);
         }
     }
 
