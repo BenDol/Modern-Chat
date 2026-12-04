@@ -391,7 +391,13 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
                 @Override public Color getPrivateColor() { Color c = chatColorFor(ChatColorsService.Channel.PRIVATE); return c != null ? c : mainConfig.general_PrivateChatColor(); }
                 @Override public Color getFriendColor() { Color c = chatColorFor(ChatColorsService.Channel.FRIENDS); return c != null ? c : mainConfig.general_FriendsChatColor(); }
                 @Override public Color getClanColor() { Color c = chatColorFor(ChatColorsService.Channel.CLAN); return c != null ? c : mainConfig.general_ClanChatColor(); }
-                @Override public Color getClanGuestColor() { Color c = chatColorFor(ChatColorsService.Channel.CLAN_GUEST); return c != null ? c : mainConfig.getClanGuestColor(); }
+                @Override public Color getClanGuestColor() {
+                    Color c = chatColorFor(ChatColorsService.Channel.CLAN_GUEST);
+                    if (c != null) return c;
+                    // Transparent means "use the Clan Chat Color", wherever that comes from
+                    Color guest = mainConfig.general_ClanGuestChatColor();
+                    return guest.getAlpha() > 0 ? guest : getClanColor();
+                }
                 @Override public Color getSystemColor() { Color c = chatColorFor(ChatColorsService.Channel.SYSTEM); return c != null ? c : mainConfig.general_SystemChatColor(); }
                 @Override public Color getTradeColor() { Color c = chatColorFor(ChatColorsService.Channel.TRADE); return c != null ? c : mainConfig.general_TradeChatColor(); }
                 @Override public Color getTimestampColor() { return cfg.featureRedesign_TimestampColor(); }

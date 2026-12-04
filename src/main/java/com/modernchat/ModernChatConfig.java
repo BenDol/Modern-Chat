@@ -1132,10 +1132,6 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Override default Color getPrivateColor() { return general_PrivateChatColor(); }
     @Override default Color getFriendColor() { return general_FriendsChatColor(); }
     @Override default Color getClanColor() { return general_ClanChatColor(); }
-    @Override default Color getClanGuestColor() {
-        Color c = general_ClanGuestChatColor();
-        return c.getAlpha() > 0 ? c : general_ClanChatColor();
-    }
     @Override default Color getSystemColor() { return general_SystemChatColor(); }
     @Override default Color getTradeColor() { return general_TradeChatColor(); }
 
