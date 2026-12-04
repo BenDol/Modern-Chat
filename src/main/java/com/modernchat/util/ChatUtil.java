@@ -66,7 +66,8 @@ public class ChatUtil
     // The game's table of web pages broadcasts link to (enum_63), keyed by the index of a
     // broadcast's link code in BROADCAST_LINK_CODES. No gameval constant names it.
     private static final int BROADCAST_LINKS_ENUM = 63;
-    private static final String BROADCAST_LINK_CODES = "0123456789abcdefghijklmnopqrstuvwxyz";
+    /** The link codes a broadcast may carry after its bar, in the game's order */
+    public static final String BROADCAST_LINK_CODES = "0123456789abcdefghijklmnopqrstuvwxyz";
 
     @Value
     public static class SenderReceiver {
@@ -347,6 +348,15 @@ public class ChatUtil
         // A missing key yields the enum's default string
         String url = links.getStringValue(index);
         return url != null && !url.isEmpty() ? url : null;
+    }
+
+    /**
+     * The http(s) address a broadcast's link code names, or null for any other kind of
+     * link; this is what a player may be offered to copy. Client thread only.
+     */
+    public static @Nullable String getBroadcastWebLink(Client client, String linkCode) {
+        String url = getBroadcastLink(client, linkCode);
+        return url != null && (url.startsWith("http://") || url.startsWith("https://")) ? url : null;
     }
 
     /** Whether a broadcast's link code names a web page; see {@link #getBroadcastLink}. */

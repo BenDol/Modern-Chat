@@ -2634,8 +2634,7 @@ public class ChatOverlay extends OverlayPanel
         if (node == null || node.getId() != rl.getMessageNodeId())
             return null;
         String linkCode = ChatLineParts.of(ChatMessageType.BROADCAST, node.getValue()).getData();
-        String url = ChatUtil.getBroadcastLink(client, linkCode);
-        return url != null && (url.startsWith("http://") || url.startsWith("https://")) ? url : null;
+        return ChatUtil.getBroadcastWebLink(client, linkCode);
     }
 
     private void copyToClipboard(String s) {

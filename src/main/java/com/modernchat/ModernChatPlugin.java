@@ -323,14 +323,25 @@ public class ModernChatPlugin extends Plugin {
 
 	/**
 	 * Dev-only (::testbroadcast): conjures a fake broadcast the same way the server
-	 * does, so the banner and its clickable newspost line can be tested on demand.
+	 * does, so the banner and the newspost link (chain icon, "Copy newspost link") can
+	 * be tested on demand. It carries the first link code the game maps to a web page.
 	 * Commands arrive from inside the chat input script and scripts are not reentrant,
 	 * so SPLITPM_CHANGED waits for the tick end, when no script is running.
 	 */
 	private void conjureTestBroadcast() {
 		clientThread.invokeAtTickEnd(() -> {
+			String linkCode = "";
+			for (char code : ChatUtil.BROADCAST_LINK_CODES.toCharArray()) {
+				String url = ChatUtil.getBroadcastWebLink(client, String.valueOf(code));
+				if (url != null) {
+					linkCode = String.valueOf(code);
+					log.debug("Test broadcast uses link code {} ({})", code, url);
+					break;
+				}
+			}
 			client.addChatMessage(ChatMessageType.BROADCAST, "",
-				"Test broadcast: banner layering check - click here to read more.|0", null);
+				"Test broadcast: banner layering check - right-click to copy the newspost link."
+					+ (linkCode.isEmpty() ? "" : "|" + linkCode), null);
 			client.setVarcIntValue(VarClientID.CHAT_LASTBROADCAST_TIME, client.getGameCycle());
 			client.setVarcIntValue(VarClientID.BROADCAST_CLEARED_TIME, 0);
 			client.runScript(ScriptID.SPLITPM_CHANGED);
