@@ -8,6 +8,7 @@ import net.runelite.api.Client;
 import net.runelite.api.EnumComposition;
 import net.runelite.api.IconID;
 import net.runelite.api.MenuAction;
+import net.runelite.api.MessageNode;
 import net.runelite.api.Player;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.widgets.Widget;
@@ -400,7 +401,8 @@ public class ChatUtil
         SenderReceiver senderReceiver = ChatUtil.getSenderAndReceiver(e, localPlayerName);
 
         ChatMessageType type = e.getType();
-        String originalMsg = e.getMessage();
+        // What the chatbox would show, including edits other plugins made (emojis)
+        String originalMsg = getShownMessage(e);
         // Use filtered message if provided, otherwise use original
         String msg = filteredMessage != null ? filteredMessage : originalMsg;
         // Split off what the game's chatbox hides: task ids, link codes, NPC speakers, ...
@@ -653,6 +655,18 @@ public class ChatUtil
 
     private static Set<Widget> newWidgetSet() {
         return Collections.newSetFromMap(new IdentityHashMap<>());
+    }
+
+    /**
+     * The message text the game's chatbox will show. Other RuneLite plugins edit the
+     * message node while handling the event before Modern Chat sees it (the Emoji plugin
+     * swaps ":)" for an emoji icon), and those edits live only in the node, not in
+     * {@link ChatMessage#getMessage()}.
+     */
+    public static String getShownMessage(ChatMessage e) {
+        MessageNode node = e.getMessageNode();
+        String value = node != null ? node.getValue() : null;
+        return value != null ? value : e.getMessage();
     }
 
     public static boolean isNpcMessage(ChatMessage e) {
