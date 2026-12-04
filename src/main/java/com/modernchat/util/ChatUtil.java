@@ -402,9 +402,9 @@ public class ChatUtil
 
         ChatMessageType type = e.getType();
         // What the chatbox would show, including edits other plugins made (emojis)
-        String originalMsg = getShownMessage(e);
-        // Use filtered message if provided, otherwise use original
-        String msg = filteredMessage != null ? filteredMessage : originalMsg;
+        String shownMsg = getShownMessage(e);
+        // Use filtered message if provided, otherwise the shown text
+        String msg = filteredMessage != null ? filteredMessage : shownMsg;
         // Split off what the game's chatbox hides: task ids, link codes, NPC speakers, ...
         ChatLineParts parts = ChatLineParts.of(type, msg);
         String receiverName = senderReceiver.getReceiverName();
@@ -445,15 +445,17 @@ public class ChatUtil
 
         builder.append(message, false);
 
-        // Generate duplicate key from name + original message (for collapse detection)
-        String duplicateKey = e.getName() + ":" + originalMsg;
+        // Generate duplicate key from name + original message (for collapse detection). It keeps
+        // the event's own text, not the shown text: "Mark spam" stores the part after the colon
+        // and SpamCorpusFilter matches it against ChatMessage#getMessage()
+        String duplicateKey = e.getName() + ":" + e.getMessage();
 
         // Check if the filtered message has a collapse suffix like " (2)"
         // Only detect collapse for COLLAPSIBLE_MESSAGETYPES (game message types)
-        boolean collapsed = filteredMessage != null && originalMsg != null
+        boolean collapsed = filteredMessage != null && shownMsg != null
             && COLLAPSIBLE_MESSAGETYPES.contains(type)
             && COLLAPSE_PATTERN.matcher(filteredMessage).find()
-            && !originalMsg.equals(filteredMessage); // only if filtered differs from original
+            && !shownMsg.equals(filteredMessage); // only if a filter changed the text
 
         return new MessageLine(builder.build(), type, timestamp, senderName, receiverName, prefix, duplicateKey, collapsed, senderIconId);
     }

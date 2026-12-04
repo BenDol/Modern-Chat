@@ -48,7 +48,6 @@ import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.FriendsChatManager;
-import net.runelite.api.FriendsChatRank;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
@@ -172,8 +171,10 @@ public class ChatOverlay extends OverlayPanel
     private boolean allTabFallbackAttempted = false;
 
     // Default Chat Mode channel whose tab did not exist yet when the default tab was picked
-    // (the clan channel loads a little after login); opened once its tab appears
+    // (the clan channel loads a little after login); opened if its tab appears in time
+    private static final long PENDING_DEFAULT_TAB_MS = 30_000;
     private volatile ChatMode pendingDefaultMode = null;
+    private volatile long pendingDefaultUntil = 0;
 
     // Input box state
     private final Rectangle inputBounds = new Rectangle();
@@ -501,8 +502,8 @@ public class ChatOverlay extends OverlayPanel
 
     /**
      * Opens the tab the Default Chat Mode setting names. Public chat lives in the All tab.
-     * A channel the player is not in yet opens the All tab, and its own tab is opened once
-     * it appears (see {@link #selectPendingDefaultTab()}).
+     * A channel the player is not in yet opens the All tab, and its own tab is opened if it
+     * appears soon after (see {@link #selectPendingDefaultTab()}).
      */
     public void selectDefaultTab() {
         ChatMode mode = config.getDefaultChatMode();
@@ -510,8 +511,10 @@ public class ChatOverlay extends OverlayPanel
         pendingDefaultMode = null;
         if (key == null || !tabsByKey.containsKey(key)) {
             selectTabByKey(ALL_TAB_KEY);
-            if (key != null)
+            if (key != null) {
+                pendingDefaultUntil = System.currentTimeMillis() + PENDING_DEFAULT_TAB_MS;
                 pendingDefaultMode = mode;
+            }
             return;
         }
         selectTabByKey(key);
@@ -525,10 +528,18 @@ public class ChatOverlay extends OverlayPanel
         return tabKey(mode);
     }
 
+    /**
+     * Opens a default channel tab that was missing when the default tab was picked, once the
+     * channel loads. Joining the channel later in the session does not switch tabs.
+     */
     private void selectPendingDefaultTab() {
         ChatMode mode = pendingDefaultMode;
         if (mode == null)
             return;
+        if (System.currentTimeMillis() > pendingDefaultUntil) {
+            pendingDefaultMode = null;
+            return;
+        }
         String key = defaultTabKey(mode);
         if (key == null || !tabsByKey.containsKey(key))
             return;
@@ -1616,16 +1627,6 @@ public class ChatOverlay extends OverlayPanel
                         selectPrivateTab(targetName);
                         focusInput();
                     });
-
-                // Add kick option for Friends Chat messages if user has permission
-                if (ChatUtil.isFriendsChatMessage(hit.getLine().getType()) && canKickFromFriendsChat()) {
-                    /*final String kickTarget = targetName;
-                    rootMenu.createMenuEntry(3)
-                        .setOption("Kick " + ColorUtil.wrapWithColorTag(kickTarget, Color.RED))
-                        .setType(MenuAction.RUNELITE)
-                        .onClick(me -> kickFromFriendsChat(kickTarget));*/
-                    // TODO: figure out how we can invoke a kick without sending an event to the server?
-                }
             }
         }
 
@@ -1719,28 +1720,6 @@ public class ChatOverlay extends OverlayPanel
     private String getLocalPlayerName() {
         Player lp = client.getLocalPlayer();
         return lp != null && lp.getName() != null ? Text.removeTags(lp.getName()) : "Player";
-    }
-
-    private boolean canKickFromFriendsChat() {
-        FriendsChatManager fcManager = client.getFriendsChatManager();
-        if (fcManager == null) {
-            return false;
-        }
-        FriendsChatRank myRank = fcManager.getMyRank();
-        FriendsChatRank kickRank = fcManager.getKickRank();
-        if (myRank == null || kickRank == null) {
-            return false;
-        }
-        return myRank.compareTo(kickRank) >= 0;
-    }
-
-    private void kickFromFriendsChat(String name) {
-        if (name == null || name.isBlank()) {
-            return;
-        }
-        clientThread.invokeLater(() -> {
-            client.runScript(ScriptID.FRIENDS_CHAT_SEND_KICK, name);
-        });
     }
 
     public void inputTick() {

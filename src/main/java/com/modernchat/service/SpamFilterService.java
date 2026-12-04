@@ -13,7 +13,6 @@ import javax.inject.Singleton;
 import java.awt.Color;
 import java.io.BufferedReader;
 import java.io.IOException;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
@@ -369,7 +368,10 @@ public class SpamFilterService implements ChatService
             tmp.write(sb.toString(), StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
             try {
                 tmp.moveTo(file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException e) {
+            } catch (IOException e) {
+                // Not every file system can move atomically; fall back to a plain replace,
+                // which rethrows if the move itself is what failed
+                log.debug("Atomic move unavailable for {}, replacing instead", file, e);
                 tmp.moveTo(file, StandardCopyOption.REPLACE_EXISTING);
             }
             tmp = null;
