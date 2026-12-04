@@ -597,7 +597,7 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
         }
 
         // Use the filtered message text
-        MessageLine line = ChatUtil.createMessageLine(e, client, false, filteredMessage, rankIconService);
+        MessageLine line = ChatUtil.createMessageLine(e, client, false, filteredMessage, rankIconService::getRankIconId);
         if (line == null) {
             log.error("Failed to parse chat message event: {}", e);
             return; // Ignore empty messages

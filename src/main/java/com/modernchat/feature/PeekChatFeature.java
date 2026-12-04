@@ -338,7 +338,7 @@ public class PeekChatFeature extends AbstractChatFeature<PeekChatFeatureConfig>
 			return; // Message blocked by chat filter plugin
 		}
 
-        MessageLine line = ChatUtil.createMessageLine(e, client, false, filteredMessage, rankIconService);
+        MessageLine line = ChatUtil.createMessageLine(e, client, false, filteredMessage, rankIconService::getRankIconId);
         if (line == null) {
             log.error("Failed to parse chat message event: {}", e);
             return; // Ignore empty messages

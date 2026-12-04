@@ -3,7 +3,6 @@ package com.modernchat.util;
 import com.modernchat.common.ChatMessageBuilder;
 import com.modernchat.common.ChatMode;
 import com.modernchat.common.MessageLine;
-import com.modernchat.service.RankIconService;
 
 import com.google.common.base.CharMatcher;
 import lombok.Value;
@@ -31,6 +30,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.ToIntBiFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -385,10 +385,12 @@ public class ChatUtil
      * @param client the game client
      * @param requireLocalPlayer whether to require local player info
      * @param filteredMessage optional filtered message text (from chat filter plugins), or null to use original
-     * @param rankIcons optional resolver for the clan/friends chat rank icon before the sender, or null to skip
+     * @param rankIcons optional lookup of the clan/friends chat rank icon id (-1 for none) for a message type
+     *                  and sender name, drawn before the sender; null to skip
      */
     public static @Nullable MessageLine createMessageLine(ChatMessage e, Client client, boolean requireLocalPlayer,
-                                                          @Nullable String filteredMessage, @Nullable RankIconService rankIcons) {
+                                                          @Nullable String filteredMessage,
+                                                          @Nullable ToIntBiFunction<ChatMessageType, String> rankIcons) {
         Player localPlayer = client.getLocalPlayer();
         if (localPlayer == null && requireLocalPlayer)
             return null;
@@ -424,7 +426,7 @@ public class ChatUtil
         if (!StringUtil.isNullOrEmpty(senderName)) {
             // Rank icon (clan/friends chat) renders first, before account-type icons.
             if (rankIcons != null) {
-                int rankIconId = rankIcons.getRankIconId(type, senderName);
+                int rankIconId = rankIcons.applyAsInt(type, senderName);
                 if (rankIconId > -1)
                     senderBuilder.img(rankIconId);
             }

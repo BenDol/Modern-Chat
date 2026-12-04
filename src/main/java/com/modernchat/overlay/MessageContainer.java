@@ -1444,8 +1444,8 @@ public class MessageContainer extends Overlay
         final int bottomAlignPx = config.isBottomAligned()
             ? Math.max(0, viewportH - contentHeightPx) : 0;
 
-        // Convert mouse Y to global wrapped-row index
-        final int relY = p.getY() - msgViewport.y - bottomAlignPx + effectiveScroll; // 0 at content top
+        // Mouse Y in content space: 0 at the top of the first message
+        final int relY = p.getY() - msgViewport.y - bottomAlignPx + effectiveScroll;
         if (relY < 0 || relY >= contentHeightPx) return null;
 
         final int rowH = lastLineHeight;
