@@ -1,6 +1,5 @@
 package com.modernchat.compat.remapper;
 
-import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.config.ModifierlessKeybind;
 import net.runelite.client.input.KeyListener;
 
@@ -10,13 +9,10 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-@Slf4j
 public class KeyRemappingKeyListener implements KeyListener {
     private final KeyRemappingService service;
     private final Map<Integer, Integer> modified = new HashMap<>();
     private final Set<Character> blockedChars = new HashSet<>();
-    // [focus-debug] last logged outcome for camera keys, so held keys log once per change
-    private String lastCameraKeyOutcome;
 
     public KeyRemappingKeyListener(KeyRemappingService service) {
         this.service = service;
@@ -30,18 +26,14 @@ public class KeyRemappingKeyListener implements KeyListener {
         // A typed-key chat open is queued on the client thread; leave keystrokes
         // alone so they reach ToggleChatFeature's seed buffer unmodified instead
         // of being remapped to camera/F-keys.
-        if (service.isChatOpenPending()) {
-            debugCameraKey(e, "left alone: chat open pending");
+        if (service.isChatOpenPending())
             return;
-        }
 
         if (!service.chatboxFocused()) {
-            debugCameraKey(e, "left alone: chatbox not focused");
             return;
         }
 
         if (!service.isTyping()) {
-            debugCameraKey(e, "remapped to camera");
             int mappedKeyCode = KeyEvent.VK_UNDEFINED;
 
             if (service.isCameraRemap()) {
@@ -123,7 +115,6 @@ public class KeyRemappingKeyListener implements KeyListener {
                     break;
             }
         } else {
-            debugCameraKey(e, "left alone: typing=true (chat input treated as open)");
             switch (e.getKeyCode()) {
                 case KeyEvent.VK_ESCAPE:
                     // Block escape so it doesn't trigger in-game hotkeys when exiting typing.
@@ -165,22 +156,6 @@ public class KeyRemappingKeyListener implements KeyListener {
             && service.chatboxFocused()) {
             e.consume();
         }
-    }
-
-    /**
-     * [focus-debug] Logs what happened to a camera key (up/down/left/right remap) whenever the
-     * outcome changes, so holding a key does not flood the log.
-     */
-    private void debugCameraKey(KeyEvent e, String outcome) {
-        if (!log.isDebugEnabled() || !service.isCameraRemap())
-            return;
-        if (!matches(e, service.getUp()) && !matches(e, service.getDown())
-            && !matches(e, service.getLeft()) && !matches(e, service.getRight()))
-            return;
-        if (outcome.equals(lastCameraKeyOutcome))
-            return;
-        lastCameraKeyOutcome = outcome;
-        log.debug("[focus-debug] Camera key {} {}", KeyEvent.getKeyText(e.getKeyCode()), outcome);
     }
 
     private static boolean matches(KeyEvent e, ModifierlessKeybind keybind) {

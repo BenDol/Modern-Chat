@@ -2019,14 +2019,12 @@ public class ChatOverlay extends OverlayPanel
     /**
      * Unfocuses the input after a click took focus away from it, inside the chat or out, and
      * tells listeners the player stopped typing so Key Remapping gives the camera keys back.
-     * Returns whether the input was focused.
      */
-    private boolean releaseInputFocus() {
+    private void releaseInputFocus() {
         boolean wasFocused = inputFocused;
         unfocusInput();
         if (wasFocused)
             eventBus.post(new ChatToggleEvent(true));
-        return wasFocused;
     }
 
     private void setInputFocused(boolean focused) {
@@ -3167,15 +3165,6 @@ public class ChatOverlay extends OverlayPanel
             // Anchors a text selection or tab drag that may follow
             java.awt.Point p = drag.begin(client, e);
             boolean occluded = isPointOccluded(p);
-            if (e.getButton() == MouseEvent.BUTTON1 && log.isDebugEnabled()) {
-                String area = !viewport.contains(p) ? "outside chat"
-                    : occluded ? "covered by an interface"
-                    : tabsBarBounds.contains(p) ? "tab bar"
-                    : inputBounds.contains(p) ? "input box"
-                    : "message area";
-                log.debug("[focus-debug] Left press at {},{} in {} (inputFocused={}, menuOpen={}, preserveFocus={})",
-                    p.x, p.y, area, inputFocused, client.isMenuOpen(), config.isPreserveFocusOnOutsideClick());
-            }
 
             // Handle filter dropdown clicks first (it's rendered on top)
             if (filterDropdown != null && filterDropdown.isVisible()) {
@@ -3215,8 +3204,7 @@ public class ChatOverlay extends OverlayPanel
                     setHidden(true);
                     eventBus.post(new ChatToggleEvent(true));
                 } else if (!config.isPreserveFocusOnOutsideClick()) {
-                    boolean wasFocused = releaseInputFocus();
-                    log.debug("[focus-debug] Click outside chat unfocused the input (wasFocused={})", wasFocused);
+                    releaseInputFocus();
                 }
                 return false;
             }
@@ -3306,10 +3294,8 @@ public class ChatOverlay extends OverlayPanel
                 }
                 return false;
             } else {
-                if (e.getButton() == MouseEvent.BUTTON1 && !config.isPreserveFocusOnOutsideClick()) {
-                    boolean wasFocused = releaseInputFocus();
-                    log.debug("[focus-debug] Click inside chat unfocused the input (wasFocused={})", wasFocused);
-                }
+                if (e.getButton() == MouseEvent.BUTTON1 && !config.isPreserveFocusOnOutsideClick())
+                    releaseInputFocus();
             }
             return false;
         }
