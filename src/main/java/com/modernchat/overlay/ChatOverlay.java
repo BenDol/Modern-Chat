@@ -50,7 +50,6 @@ import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.EnumComposition;
 import net.runelite.api.FriendsChatManager;
-import net.runelite.api.FriendsChatRank;
 import net.runelite.api.GameState;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
@@ -1718,16 +1717,6 @@ public class ChatOverlay extends OverlayPanel
                         selectPrivateTab(targetName);
                         focusInput();
                     });
-
-                // Add kick option for Friends Chat messages if user has permission
-                if (ChatUtil.isFriendsChatMessage(hit.getLine().getType()) && canKickFromFriendsChat()) {
-                    /*final String kickTarget = targetName;
-                    rootMenu.createMenuEntry(3)
-                        .setOption("Kick " + ColorUtil.wrapWithColorTag(kickTarget, Color.RED))
-                        .setType(MenuAction.RUNELITE)
-                        .onClick(me -> kickFromFriendsChat(kickTarget));*/
-                    // TODO: figure out how we can invoke a kick without sending an event to the server?
-                }
             }
         }
 
@@ -1821,28 +1810,6 @@ public class ChatOverlay extends OverlayPanel
     private String getLocalPlayerName() {
         Player lp = client.getLocalPlayer();
         return lp != null && lp.getName() != null ? Text.removeTags(lp.getName()) : "Player";
-    }
-
-    private boolean canKickFromFriendsChat() {
-        FriendsChatManager fcManager = client.getFriendsChatManager();
-        if (fcManager == null) {
-            return false;
-        }
-        FriendsChatRank myRank = fcManager.getMyRank();
-        FriendsChatRank kickRank = fcManager.getKickRank();
-        if (myRank == null || kickRank == null) {
-            return false;
-        }
-        return myRank.compareTo(kickRank) >= 0;
-    }
-
-    private void kickFromFriendsChat(String name) {
-        if (name == null || name.isBlank()) {
-            return;
-        }
-        clientThread.invokeLater(() -> {
-            client.runScript(ScriptID.FRIENDS_CHAT_SEND_KICK, name);
-        });
     }
 
     public void inputTick() {
