@@ -171,6 +171,10 @@ public class ChatOverlay extends OverlayPanel
     // Debounce for the render() All-tab fallback so a bad state can't warn every frame
     private boolean allTabFallbackAttempted = false;
 
+    // Default Chat Mode channel whose tab did not exist yet when the default tab was picked
+    // (the clan channel loads a little after login); opened once its tab appears
+    private volatile ChatMode pendingDefaultMode = null;
+
     // Input box state
     private final Rectangle inputBounds = new Rectangle();
     private volatile boolean inputFocused = false;
@@ -333,7 +337,7 @@ public class ChatOverlay extends OverlayPanel
 
         ChatProxy chatProxy = chatProxyProvider.get();
         clientThread.invoke(() -> setHidden(config.isStartHidden()));
-        clientThread.invokeAtTickEnd(() -> selectTab(config.getDefaultChatMode()));
+        clientThread.invokeAtTickEnd(this::selectDefaultTab);
     }
 
     public void shutDown() {
@@ -386,15 +390,11 @@ public class ChatOverlay extends OverlayPanel
             return null;
 
         if (messageContainer == null) {
-            selectTab(config.getDefaultChatMode());
-
-            // The default mode may have no tab (e.g. PUBLIC is replaced by the All tab),
-            // so fall back to the All tab rather than never rendering the overlay again.
             // Only attempt once until refreshTabs runs again, so a pathological state
-            // can't warn every frame.
-            if (messageContainer == null && !allTabFallbackAttempted) {
+            // (no All tab) can't warn every frame
+            if (!allTabFallbackAttempted) {
                 allTabFallbackAttempted = true;
-                selectTabByKey(ALL_TAB_KEY);
+                selectDefaultTab();
             }
 
             if (messageContainer == null)
@@ -499,8 +499,43 @@ public class ChatOverlay extends OverlayPanel
         return font;
     }
 
+    /**
+     * Opens the tab the Default Chat Mode setting names. Public chat lives in the All tab.
+     * A channel the player is not in yet opens the All tab, and its own tab is opened once
+     * it appears (see {@link #selectPendingDefaultTab()}).
+     */
     public void selectDefaultTab() {
-        selectTab(config.getDefaultChatMode());
+        ChatMode mode = config.getDefaultChatMode();
+        String key = defaultTabKey(mode);
+        pendingDefaultMode = null;
+        if (key == null || !tabsByKey.containsKey(key)) {
+            selectTabByKey(ALL_TAB_KEY);
+            if (key != null)
+                pendingDefaultMode = mode;
+            return;
+        }
+        selectTabByKey(key);
+    }
+
+    /** The tab key for a Default Chat Mode, or null when that mode is shown in the All tab. */
+    static @Nullable String defaultTabKey(@Nullable ChatMode mode) {
+        // Public has no tab of its own and private chat has one tab per player
+        if (mode == null || mode == ChatMode.PUBLIC || mode == ChatMode.PRIVATE)
+            return null;
+        return tabKey(mode);
+    }
+
+    private void selectPendingDefaultTab() {
+        ChatMode mode = pendingDefaultMode;
+        if (mode == null)
+            return;
+        String key = defaultTabKey(mode);
+        if (key == null || !tabsByKey.containsKey(key))
+            return;
+        pendingDefaultMode = null;
+        // Only while the fallback All tab is still showing
+        if (activeTab != null && ALL_TAB_KEY.equals(activeTab.getKey()))
+            selectTabByKey(key);
     }
 
     public void selectTab(ChatMode chatMode) {
@@ -1139,6 +1174,8 @@ public class ChatOverlay extends OverlayPanel
         if (activeTab == null || !tabsByKey.containsKey(activeTab.getKey())) {
             selectTabByKey(ALL_TAB_KEY);
         }
+
+        selectPendingDefaultTab();
 
         // Handle Game tab (read-only, static)
         if (config.isGameTabEnabled()) {
@@ -3003,6 +3040,7 @@ public class ChatOverlay extends OverlayPanel
 
                 // Only select if we did not drop/reorder
                 if (!didReorder && pendingSelectTabKey != null) {
+                    pendingDefaultMode = null; // the player's own pick wins over a late default
                     selectTabByKey(pendingSelectTabKey);
                 }
 

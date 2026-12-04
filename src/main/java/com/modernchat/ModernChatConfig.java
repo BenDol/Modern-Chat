@@ -125,7 +125,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @ConfigItem(
         keyName = Keys.featureRedesign_DefaultChatMode,
         name = "Default Chat Mode",
-        description = "Default chat mode when opening a new tab",
+        description = "The tab shown at login. Public (and Private) open the All tab; a channel you have not joined yet opens once it loads.",
         position = 1,
         section = modernChatSection
     )
