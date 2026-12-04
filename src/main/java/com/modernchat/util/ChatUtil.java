@@ -3,29 +3,20 @@ package com.modernchat.util;
 import com.modernchat.common.ChatMessageBuilder;
 import com.modernchat.common.ChatMode;
 import com.modernchat.common.MessageLine;
+import com.modernchat.service.RankIconService;
 
 import com.google.common.base.CharMatcher;
 import lombok.Value;
 
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
-import net.runelite.api.FriendsChatManager;
-import net.runelite.api.FriendsChatMember;
-import net.runelite.api.FriendsChatRank;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MessageNode;
 import net.runelite.api.Player;
-import net.runelite.api.clan.ClanChannel;
-import net.runelite.api.clan.ClanChannelMember;
-import net.runelite.api.clan.ClanID;
-import net.runelite.api.clan.ClanRank;
-import net.runelite.api.clan.ClanSettings;
-import net.runelite.api.clan.ClanTitle;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.widgets.Widget;
 
 import net.runelite.client.chat.ChatColorType;
-import net.runelite.client.game.ChatIconManager;
 import net.runelite.client.util.ColorUtil;
 import net.runelite.client.util.Text;
 
@@ -330,72 +321,6 @@ public class ChatUtil
         return CharMatcher.ascii().retainFrom(JAGEX_NAME_SEPARATORS.matcher(str).replaceAll(" ")).trim();
     }
 
-    /**
-     * Resolve the clan/friends chat rank icon for a message sender, or -1 if none.
-     * The game injects rank icons at widget-build time, so they never arrive in the
-     * ChatMessage name - we have to look the rank up from the relevant channel.
-     */
-    public static int getRankIconId(ChatMessageType type, @Nullable String senderName, Client client, ChatIconManager chatIconManager) {
-        // Only friends chat and clan messages carry rank icons - bail out on cheap
-        // enum compares before doing any name normalization work
-        boolean friendsChat = isFriendsChatMessage(type);
-        boolean clanChat = isClanMessage(type);
-        if (!friendsChat && !clanChat)
-            return -1;
-
-        if (StringUtil.isNullOrEmpty(senderName))
-            return -1;
-
-        // Chat names carry non-breaking spaces - normalize before member lookups
-        String cleanName = toJagexName(senderName);
-        if (cleanName.isEmpty())
-            return -1;
-
-        if (friendsChat) {
-            FriendsChatManager friendsChatManager = client.getFriendsChatManager();
-            if (friendsChatManager == null)
-                return -1;
-            FriendsChatMember member = friendsChatManager.findByName(cleanName);
-            if (member == null)
-                return -1;
-            FriendsChatRank rank = member.getRank();
-            if (rank == null || rank == FriendsChatRank.UNRANKED)
-                return -1;
-            return chatIconManager.getIconNumber(rank);
-        }
-
-        ClanChannel channel;
-        ClanSettings settings;
-        switch (toChatMode(type)) {
-            case CLAN_MAIN:
-                channel = client.getClanChannel();
-                settings = client.getClanSettings();
-                break;
-            case CLAN_GUEST:
-                channel = client.getGuestClanChannel();
-                settings = client.getGuestClanSettings();
-                break;
-            case CLAN_GIM:
-                channel = client.getClanChannel(ClanID.GROUP_IRONMAN);
-                settings = client.getClanSettings(ClanID.GROUP_IRONMAN);
-                break;
-            default:
-                return -1;
-        }
-        if (channel == null || settings == null)
-            return -1;
-        ClanChannelMember member = channel.findMember(cleanName);
-        if (member == null)
-            return -1;
-        ClanRank rank = member.getRank();
-        if (rank == null)
-            return -1;
-        ClanTitle title = settings.titleForRank(rank);
-        if (title == null)
-            return -1;
-        return chatIconManager.getIconNumber(title);
-    }
-
     public static int getModImageId(String msg) {
         if (msg == null || msg.isEmpty())
             return -1;
@@ -460,10 +385,10 @@ public class ChatUtil
      * @param client the game client
      * @param requireLocalPlayer whether to require local player info
      * @param filteredMessage optional filtered message text (from chat filter plugins), or null to use original
-     * @param chatIconManager optional icon manager used to render clan/friends chat rank icons, or null to skip
+     * @param rankIcons optional resolver for the clan/friends chat rank icon before the sender, or null to skip
      */
     public static @Nullable MessageLine createMessageLine(ChatMessage e, Client client, boolean requireLocalPlayer,
-                                                          @Nullable String filteredMessage, @Nullable ChatIconManager chatIconManager) {
+                                                          @Nullable String filteredMessage, @Nullable RankIconService rankIcons) {
         Player localPlayer = client.getLocalPlayer();
         if (localPlayer == null && requireLocalPlayer)
             return null;
@@ -498,8 +423,8 @@ public class ChatUtil
 
         if (!StringUtil.isNullOrEmpty(senderName)) {
             // Rank icon (clan/friends chat) renders first, before account-type icons.
-            if (chatIconManager != null) {
-                int rankIconId = getRankIconId(type, senderName, client, chatIconManager);
+            if (rankIcons != null) {
+                int rankIconId = rankIcons.getRankIconId(type, senderName);
                 if (rankIconId > -1)
                     senderBuilder.img(rankIconId);
             }

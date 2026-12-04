@@ -27,6 +27,7 @@ import com.modernchat.overlay.MessageContainerConfig;
 import com.modernchat.service.ChatColorsService;
 import com.modernchat.service.MessageFilterService;
 import com.modernchat.service.MessageService;
+import com.modernchat.service.RankIconService;
 import com.modernchat.util.ChatUtil;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
@@ -49,7 +50,6 @@ import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.ProfileChanged;
-import net.runelite.client.game.ChatIconManager;
 import net.runelite.client.ui.overlay.OverlayManager;
 
 import javax.annotation.Nullable;
@@ -167,7 +167,7 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
     @Inject private ChatOverlay overlay;
     @Inject private ChannelFilterState channelFilterState;
     @Inject private ChatProxy chatProxy;
-    @Inject private ChatIconManager chatIconManager;
+    @Inject private RankIconService rankIconService;
 
     private final ModernChatConfig mainConfig;
     private static final String CHANNEL_FILTER_PREFIX = "channelFilter_";
@@ -594,7 +594,7 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
         }
 
         // Use the filtered message text
-        MessageLine line = ChatUtil.createMessageLine(e, client, false, filteredMessage, chatIconManager);
+        MessageLine line = ChatUtil.createMessageLine(e, client, false, filteredMessage, rankIconService);
         if (line == null) {
             log.error("Failed to parse chat message event: {}", e);
             return; // Ignore empty messages
