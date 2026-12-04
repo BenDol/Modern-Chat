@@ -27,6 +27,7 @@ import com.modernchat.overlay.MessageContainerConfig;
 import com.modernchat.service.ChatColorsService;
 import com.modernchat.service.MessageFilterService;
 import com.modernchat.service.MessageService;
+import com.modernchat.service.RankIconService;
 import com.modernchat.util.ChatUtil;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
@@ -49,7 +50,6 @@ import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.ProfileChanged;
-import net.runelite.client.game.ChatIconManager;
 import net.runelite.client.ui.overlay.OverlayManager;
 
 import javax.annotation.Nullable;
@@ -139,6 +139,7 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
         int featureRedesign_MessageContainer_PaddingBottom();
         int featureRedesign_MessageContainer_PaddingRight();
         int featureRedesign_MessageContainer_LineSpacing();
+        int featureRedesign_MessageContainer_MessageSpacing();
         int featureRedesign_MessageContainer_ScrollStep();
         int featureRedesign_MessageContainer_ScrollbarWidth();
         FontStyle featureRedesign_MessageContainer_LineFontStyle();
@@ -167,7 +168,7 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
     @Inject private ChatOverlay overlay;
     @Inject private ChannelFilterState channelFilterState;
     @Inject private ChatProxy chatProxy;
-    @Inject private ChatIconManager chatIconManager;
+    @Inject private RankIconService rankIconService;
 
     private final ModernChatConfig mainConfig;
     private static final String CHANNEL_FILTER_PREFIX = "channelFilter_";
@@ -254,6 +255,7 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
             @Override public int featureRedesign_MessageContainer_PaddingBottom() { return cfg.featureRedesign_MessageContainer_PaddingBottom(); }
             @Override public int featureRedesign_MessageContainer_PaddingRight() { return cfg.featureRedesign_MessageContainer_PaddingRight(); }
             @Override public int featureRedesign_MessageContainer_LineSpacing() { return cfg.featureRedesign_MessageContainer_LineSpacing(); }
+            @Override public int featureRedesign_MessageContainer_MessageSpacing() { return cfg.featureRedesign_MessageContainer_MessageSpacing(); }
             @Override public int featureRedesign_MessageContainer_ScrollStep() { return cfg.featureRedesign_MessageContainer_ScrollStep(); }
             @Override public int featureRedesign_MessageContainer_ScrollbarWidth() { return cfg.featureRedesign_MessageContainer_ScrollbarWidth(); }
             @Override public FontStyle featureRedesign_MessageContainer_LineFontStyle() { return cfg.featureRedesign_MessageContainer_LineFontStyle(); }
@@ -371,6 +373,7 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
                 @Override public Margin getMargin() { return new Margin(cfg.featureRedesign_MessageContainer_Margin()); }
                 @Override public Padding getPadding() { return new Padding(cfg.featureRedesign_MessageContainer_PaddingTop(), cfg.featureRedesign_MessageContainer_PaddingBottom(), cfg.featureRedesign_MessageContainer_PaddingLeft(), cfg.featureRedesign_MessageContainer_PaddingRight()); }
                 @Override public int getLineSpacing() { return cfg.featureRedesign_MessageContainer_LineSpacing(); }
+                @Override public int getMessageSpacing() { return cfg.featureRedesign_MessageContainer_MessageSpacing(); }
                 @Override public int getScrollStep() { return cfg.featureRedesign_MessageContainer_ScrollStep(); }
                 @Override public int getScrollbarWidth() { return cfg.featureRedesign_MessageContainer_ScrollbarWidth(); }
                 @Override public FontStyle getLineFontStyle() { return cfg.featureRedesign_MessageContainer_LineFontStyle(); }
@@ -594,7 +597,7 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
         }
 
         // Use the filtered message text
-        MessageLine line = ChatUtil.createMessageLine(e, client, false, filteredMessage, chatIconManager);
+        MessageLine line = ChatUtil.createMessageLine(e, client, false, filteredMessage, rankIconService::getRankIconId);
         if (line == null) {
             log.error("Failed to parse chat message event: {}", e);
             return; // Ignore empty messages

@@ -43,6 +43,9 @@ public interface MessageContainerConfig extends ChatColors
 
     int getLineSpacing();
 
+    /** Extra pixels between consecutive messages; wrapped rows of one message are not spaced. */
+    int getMessageSpacing();
+
     int getScrollStep();
 
     int getScrollbarWidth();
@@ -149,6 +152,11 @@ public interface MessageContainerConfig extends ChatColors
 
         @Override
         public int getLineSpacing() {
+            return 0;
+        }
+
+        @Override
+        public int getMessageSpacing() {
             return 0;
         }
 

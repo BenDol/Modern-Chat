@@ -2037,6 +2037,17 @@ public class ChatOverlay extends OverlayPanel
         lastBlinkMs = 0;
     }
 
+    /**
+     * Unfocuses the input after a click took focus away from it, inside the chat or out, and
+     * tells listeners the player stopped typing so Key Remapping gives the camera keys back.
+     */
+    private void releaseInputFocus() {
+        boolean wasFocused = inputFocused;
+        unfocusInput();
+        if (wasFocused)
+            eventBus.post(new ChatToggleEvent(true));
+    }
+
     private void setInputFocused(boolean focused) {
         if (inputFocused == focused)
             return;
@@ -3209,11 +3220,7 @@ public class ChatOverlay extends OverlayPanel
                     setHidden(true);
                     eventBus.post(new ChatToggleEvent(true));
                 } else if (!config.isPreserveFocusOnOutsideClick()) {
-                    boolean wasFocused = inputFocused;
-                    unfocusInput();
-                    if (wasFocused) {
-                        eventBus.post(new ChatToggleEvent(true));
-                    }
+                    releaseInputFocus();
                 }
                 return false;
             }
@@ -3304,7 +3311,7 @@ public class ChatOverlay extends OverlayPanel
                 return false;
             } else {
                 if (e.getButton() == MouseEvent.BUTTON1 && !config.isPreserveFocusOnOutsideClick())
-                    setInputFocused(false);
+                    releaseInputFocus();
             }
             return false;
         }

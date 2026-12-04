@@ -34,6 +34,7 @@ import com.modernchat.service.MessageFilterService;
 import com.modernchat.service.MessageService;
 import com.modernchat.service.PrivateChatService;
 import com.modernchat.service.ProfileService;
+import com.modernchat.service.RankIconService;
 import com.modernchat.service.RsnHiderService;
 import com.modernchat.service.SoundService;
 import com.modernchat.service.SpamFilterService;
@@ -134,6 +135,7 @@ public class ModernChatPlugin extends Plugin {
     @Inject private SpamFilterService spamFilterService;
 	@Inject private ForceRecolorService forceRecolorService;
 	@Inject private RsnHiderService rsnHiderService;
+	@Inject private RankIconService rankIconService;
 	@Inject private ChatColorsService chatColorsService;
 	@Inject private MessageFilterService messageFilterService;
 	@Inject private KeyRemappingService keyRemappingService;
@@ -181,6 +183,7 @@ public class ModernChatPlugin extends Plugin {
 		imageService.startUp();
 		forceRecolorService.startUp();
 		rsnHiderService.startUp();
+		rankIconService.startUp();
 		chatColorsService.startUp();
 		messageFilterService.startUp();
 
@@ -265,6 +268,7 @@ public class ModernChatPlugin extends Plugin {
 		imageService.shutDown();
 		forceRecolorService.shutDown();
 		rsnHiderService.shutDown();
+		rankIconService.shutDown();
 		chatColorsService.shutDown();
 		messageFilterService.shutDown();
 		keyRemappingService.shutDown();
