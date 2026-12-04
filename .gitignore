@@ -41,5 +41,9 @@ dev.gradle
 !**/.wrenspace/wrenspace.json
 !**/.wrenspace/wrenix.json
 !**/.wrenspace/agentcohort.json
+.antigravity-dock/wrenspace/
+.antigravity-dock/agent-cohort/
+.gemini-dock/wrenspace/
+.gemini-dock/agent-cohort/
 docs/ARCHITECTURE.md
 .wrenspace/wrenspace.json
