@@ -140,12 +140,17 @@ public class MessageContainer extends Overlay
     protected int contentHeightPx = 0;
     @Getter @Setter protected boolean userScrolled = false;
     @Getter protected int lastLineHeight = 16;
+    // Gap the last render put between messages; hit-testing must use the same layout
+    protected int lastMessageGap = 0;
 
     // What the cached line wrapping was computed for
     private int wrapWidth = -1;
     private Font wrapFont = null;
     // Reused by the render pass; the rows themselves live in each line's cache
     private final List<VisualLine> flattenedRows = new ArrayList<>(64);
+    // Parallel to flattenedRows: true for the first row of every message after the first,
+    // where the message spacing gap goes. Reused so steady-state frames allocate nothing.
+    private boolean[] rowStartsMessage = new boolean[64];
     // Last bounds calculateViewPort was given, before its margin is applied
     private Rectangle lastRawBounds = null;
 
@@ -291,6 +296,8 @@ public class MessageContainer extends Overlay
             FontMetrics fm = g.getFontMetrics();
             final int lineH = fm.getAscent() + fm.getDescent() + config.getLineSpacing();
             lastLineHeight = Math.max(1, lineH);
+            final int messageGap = Math.max(0, config.getMessageSpacing());
+            lastMessageGap = messageGap;
 
             // Background tabs and the peek overlay are not told about a resize, so a line
             // cache is only valid for the width and font it was wrapped with
@@ -311,6 +318,7 @@ public class MessageContainer extends Overlay
             // Flatten wrapped lines (oldest to newest)
             final List<VisualLine> all = flattenedRows;
             all.clear();
+            int messageCount = 0;
             for (RichLine rl : lines) {
                 if (!isLineVisible(rl, showPm, showNpc, useFilters, filterFlags)) {
                     continue;
@@ -321,17 +329,21 @@ public class MessageContainer extends Overlay
                 }
                 final List<VisualLine> cache = rl.getLineCache();
                 if (cache != null && !cache.isEmpty()) {
+                    final int rowBase = all.size();
                     if (perLineFade) {
                         final float lineAlpha = lineFadeAlpha(rl, now, fadeDelayMs, fadeDurMs);
                         if (lineAlpha > newestLineAlpha)
                             newestLineAlpha = lineAlpha;
-                        final int rowBase = all.size();
                         ensureRowAlphaCapacity(rowBase + cache.size());
                         for (int i = 0; i < cache.size(); i++)
                             rowAlphas[rowBase + i] = lineAlpha;
                     }
-                    for (int i = 0; i < cache.size(); i++)
+                    ensureRowStartCapacity(rowBase + cache.size());
+                    for (int i = 0; i < cache.size(); i++) {
+                        rowStartsMessage[rowBase + i] = i == 0 && rowBase > 0;
                         all.add(cache.get(i));
+                    }
+                    messageCount++;
                 }
             }
 
@@ -356,7 +368,7 @@ public class MessageContainer extends Overlay
             }
 
             // Measure content height and auto-stick to bottom when needed
-            contentHeightPx = all.size() * lineH + 5;
+            contentHeightPx = all.size() * lineH + Math.max(0, messageCount - 1) * messageGap + 5;
 
             if (scrollOffsetPx == SCROLL_TO_BOTTOM_SENTINEL || (!userScrolled && contentHeightPx <= msgViewport.height)) {
                 scrollOffsetPx = Math.max(0, contentHeightPx - msgViewport.height);
@@ -384,9 +396,11 @@ public class MessageContainer extends Overlay
             final int textOutline = config.getTextOutline();
 
             int y = msgViewport.y + bottomAlignPx - scrollOffsetPx + fm.getAscent();
-            int rowIdx = 0;
-            for (VisualLine vl : all) {
-                final float rowAlpha = perLineFade ? rowAlphas[rowIdx++] : 1f;
+            for (int rowIdx = 0; rowIdx < all.size(); rowIdx++) {
+                final VisualLine vl = all.get(rowIdx);
+                if (rowStartsMessage[rowIdx])
+                    y += messageGap;
+                final float rowAlpha = perLineFade ? rowAlphas[rowIdx] : 1f;
                 if (y - fm.getAscent() > msgViewport.y + msgViewport.height)
                     break; // below viewport
                 // Fully faded rows keep their slot (no reflow) but are not drawn
@@ -1435,7 +1449,7 @@ public class MessageContainer extends Overlay
         if (relY < 0 || relY >= contentHeightPx) return null;
 
         final int rowH = lastLineHeight;
-        final int visualIndex = relY / rowH;
+        final int messageGap = lastMessageGap;
 
         // Must skip what render() skips, or rows below a hidden line resolve to the wrong line
         final boolean showPm = config.isShowPrivateMessages();
@@ -1443,7 +1457,9 @@ public class MessageContainer extends Overlay
         final boolean useFilters = applyChannelFilters && channelFilterState != null;
         final int filterFlags = useFilters ? channelFilterState.getCurrentFlags() : 0;
 
-        int cm = 0;
+        // Walk messages in render() order, keeping the content-space top of each one
+        int messageTop = 0;
+        boolean firstMessage = true;
         for (RichLine rl : lines)
         {
             if (!isLineVisible(rl, showPm, showNpc, useFilters, filterFlags))
@@ -1452,18 +1468,26 @@ public class MessageContainer extends Overlay
             final List<VisualLine> cache = rl.getLineCache();
             if (cache == null || cache.isEmpty()) continue;
 
+            if (!firstMessage)
+                messageTop += messageGap;
+            firstMessage = false;
+
+            if (relY < messageTop)
+                return null; // in the gap between two messages
+
             final int n = cache.size();
-            if (visualIndex < cm + n)
+            if (relY < messageTop + n * rowH)
             {
-                final VisualLine vl = cache.get(visualIndex - cm);
+                final int rowInMessage = (relY - messageTop) / rowH;
+                final VisualLine vl = cache.get(rowInMessage);
 
                 // Compute this row's on-screen rect on the fly
-                final int yTop = msgViewport.y + bottomAlignPx + visualIndex * rowH - effectiveScroll;
+                final int yTop = msgViewport.y + bottomAlignPx + messageTop + rowInMessage * rowH - effectiveScroll;
                 final Rectangle r = new Rectangle(msgViewport.x, yTop, msgViewport.width, rowH);
 
                 return new RowHit(r, rl, vl);
             }
-            cm += n;
+            messageTop += n * rowH;
         }
         return null;
     }
@@ -1584,6 +1608,12 @@ public class MessageContainer extends Overlay
         if (now <= fadeStart)
             return 1f;
         return easedFadeAlpha(now - fadeStart, durationMs);
+    }
+
+    /** Grows the reusable message-start flags; steady-state frames allocate nothing. */
+    private void ensureRowStartCapacity(int needed) {
+        if (rowStartsMessage.length < needed)
+            rowStartsMessage = Arrays.copyOf(rowStartsMessage, Math.max(needed, rowStartsMessage.length * 2));
     }
 
     /** Grows the reusable per-row alpha scratch; steady-state frames allocate nothing. */

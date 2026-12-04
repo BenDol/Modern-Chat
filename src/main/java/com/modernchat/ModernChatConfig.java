@@ -954,14 +954,30 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
 
     @ConfigItem(
         keyName = Keys.featureRedesign_MessageContainer_LineSpacing,
-        name = "Message Spacing",
-        description = "Spacing between lines in the message container",
+        name = "Line Spacing",
+        description = "Extra vertical space between every line of text, including the wrapped lines of a long message",
         position = 47,
         section = modernChatStyleSection
     )
     @Range(max = 100)
+    @Units(Units.PIXELS)
     @Override
     default int featureRedesign_MessageContainer_LineSpacing() {
+        return 0;
+    }
+
+    // Shares Line Spacing's position; RuneLite orders equal positions by name, so it lists right after it
+    @ConfigItem(
+        keyName = Keys.featureRedesign_MessageContainer_MessageSpacing,
+        name = "Message Spacing",
+        description = "Extra vertical space between messages. The wrapped lines of one message stay together.",
+        position = 47,
+        section = modernChatStyleSection
+    )
+    @Range(max = 50)
+    @Units(Units.PIXELS)
+    @Override
+    default int featureRedesign_MessageContainer_MessageSpacing() {
         return 0;
     }
 
@@ -1850,8 +1866,8 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
 
     @ConfigItem(
         keyName = Keys.featurePeek_LineSpacing,
-        name = "Message Spacing",
-        description = "Extra vertical space between lines in the peek overlay",
+        name = "Line Spacing",
+        description = "Extra vertical space between every line of text in the peek overlay, including the wrapped lines of a long message",
         position = 27,
         section = peekOverlaySection
     )
@@ -1859,6 +1875,21 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Units(Units.PIXELS)
     @Override
     default int featurePeek_LineSpacing() {
+        return 0;
+    }
+
+    // Shares Line Spacing's position; RuneLite orders equal positions by name, so it lists right after it
+    @ConfigItem(
+        keyName = Keys.featurePeek_MessageSpacing,
+        name = "Message Spacing",
+        description = "Extra vertical space between messages in the peek overlay. The wrapped lines of one message stay together.",
+        position = 27,
+        section = peekOverlaySection
+    )
+    @Range(max = 20)
+    @Units(Units.PIXELS)
+    @Override
+    default int featurePeek_MessageSpacing() {
         return 0;
     }
 

@@ -139,6 +139,7 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
         int featureRedesign_MessageContainer_PaddingBottom();
         int featureRedesign_MessageContainer_PaddingRight();
         int featureRedesign_MessageContainer_LineSpacing();
+        int featureRedesign_MessageContainer_MessageSpacing();
         int featureRedesign_MessageContainer_ScrollStep();
         int featureRedesign_MessageContainer_ScrollbarWidth();
         FontStyle featureRedesign_MessageContainer_LineFontStyle();
@@ -254,6 +255,7 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
             @Override public int featureRedesign_MessageContainer_PaddingBottom() { return cfg.featureRedesign_MessageContainer_PaddingBottom(); }
             @Override public int featureRedesign_MessageContainer_PaddingRight() { return cfg.featureRedesign_MessageContainer_PaddingRight(); }
             @Override public int featureRedesign_MessageContainer_LineSpacing() { return cfg.featureRedesign_MessageContainer_LineSpacing(); }
+            @Override public int featureRedesign_MessageContainer_MessageSpacing() { return cfg.featureRedesign_MessageContainer_MessageSpacing(); }
             @Override public int featureRedesign_MessageContainer_ScrollStep() { return cfg.featureRedesign_MessageContainer_ScrollStep(); }
             @Override public int featureRedesign_MessageContainer_ScrollbarWidth() { return cfg.featureRedesign_MessageContainer_ScrollbarWidth(); }
             @Override public FontStyle featureRedesign_MessageContainer_LineFontStyle() { return cfg.featureRedesign_MessageContainer_LineFontStyle(); }
@@ -371,6 +373,7 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
                 @Override public Margin getMargin() { return new Margin(cfg.featureRedesign_MessageContainer_Margin()); }
                 @Override public Padding getPadding() { return new Padding(cfg.featureRedesign_MessageContainer_PaddingTop(), cfg.featureRedesign_MessageContainer_PaddingBottom(), cfg.featureRedesign_MessageContainer_PaddingLeft(), cfg.featureRedesign_MessageContainer_PaddingRight()); }
                 @Override public int getLineSpacing() { return cfg.featureRedesign_MessageContainer_LineSpacing(); }
+                @Override public int getMessageSpacing() { return cfg.featureRedesign_MessageContainer_MessageSpacing(); }
                 @Override public int getScrollStep() { return cfg.featureRedesign_MessageContainer_ScrollStep(); }
                 @Override public int getScrollbarWidth() { return cfg.featureRedesign_MessageContainer_ScrollbarWidth(); }
                 @Override public FontStyle getLineFontStyle() { return cfg.featureRedesign_MessageContainer_LineFontStyle(); }

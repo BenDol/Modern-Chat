@@ -128,6 +128,7 @@ public interface ModernChatConfigBase extends
         String featureRedesign_MessageContainer_PaddingBottom = "featureRedesign_MessageContainer_PaddingBottom";
         String featureRedesign_MessageContainer_PaddingRight = "featureRedesign_MessageContainer_PaddingRight";
         String featureRedesign_MessageContainer_LineSpacing = "featureRedesign_MessageContainer_LineSpacing";
+        String featureRedesign_MessageContainer_MessageSpacing = "featureRedesign_MessageContainer_MessageSpacing";
         String featureRedesign_MessageContainer_ScrollStep = "featureRedesign_MessageContainer_ScrollStep";
         String featureRedesign_MessageContainer_TextShadow = "featureRedesign_MessageContainer_TextShadow";
         String featureRedesign_MessageContainer_TextOutline = "featureRedesign_MessageContainer_TextOutline";
@@ -187,6 +188,7 @@ public interface ModernChatConfigBase extends
         String featurePeek_TextShadow = "featurePeek_TextShadow";
         String featurePeek_TextOutline = "featurePeek_TextOutline";
         String featurePeek_LineSpacing = "featurePeek_LineSpacing";
+        String featurePeek_MessageSpacing = "featurePeek_MessageSpacing";
         String featurePeek_OffsetX = "featurePeek_OffsetX";
         String featurePeek_OffsetY = "featurePeek_OffsetY";
         String featurePeek_Padding = "featurePeek_Padding";
@@ -323,6 +325,7 @@ public interface ModernChatConfigBase extends
         FEATURE_REDESIGN_MSG_PAD_BOTTOM(Keys.featureRedesign_MessageContainer_PaddingBottom, Kind.INT, ModernChatConfigBase::featureRedesign_MessageContainer_PaddingBottom),
         FEATURE_REDESIGN_MSG_PAD_RIGHT(Keys.featureRedesign_MessageContainer_PaddingRight, Kind.INT, ModernChatConfigBase::featureRedesign_MessageContainer_PaddingRight),
         FEATURE_REDESIGN_MSG_LINE_SPACING(Keys.featureRedesign_MessageContainer_LineSpacing, Kind.INT, ModernChatConfigBase::featureRedesign_MessageContainer_LineSpacing),
+        FEATURE_REDESIGN_MSG_MESSAGE_SPACING(Keys.featureRedesign_MessageContainer_MessageSpacing, Kind.INT, ModernChatConfigBase::featureRedesign_MessageContainer_MessageSpacing),
         FEATURE_REDESIGN_MSG_SCROLL_STEP(Keys.featureRedesign_MessageContainer_ScrollStep, Kind.INT, ModernChatConfigBase::featureRedesign_MessageContainer_ScrollStep),
         FEATURE_REDESIGN_MSG_TEXT_SHADOW(Keys.featureRedesign_MessageContainer_TextShadow, Kind.INT, ModernChatConfigBase::featureRedesign_MessageContainer_TextShadow),
         FEATURE_REDESIGN_MSG_TEXT_OUTLINE(Keys.featureRedesign_MessageContainer_TextOutline, Kind.INT, ModernChatConfigBase::featureRedesign_MessageContainer_TextOutline),
@@ -387,6 +390,7 @@ public interface ModernChatConfigBase extends
         PEEK_TEXT_SHADOW(Keys.featurePeek_TextShadow, Kind.INT, ModernChatConfigBase::featurePeek_TextShadow),
         PEEK_TEXT_OUTLINE(Keys.featurePeek_TextOutline, Kind.INT, ModernChatConfigBase::featurePeek_TextOutline),
         PEEK_LINE_SPACING(Keys.featurePeek_LineSpacing, Kind.INT, ModernChatConfigBase::featurePeek_LineSpacing),
+        PEEK_MESSAGE_SPACING(Keys.featurePeek_MessageSpacing, Kind.INT, ModernChatConfigBase::featurePeek_MessageSpacing),
         PEEK_OFFSET_X(Keys.featurePeek_OffsetX, Kind.INT, ModernChatConfigBase::featurePeek_OffsetX),
         PEEK_OFFSET_Y(Keys.featurePeek_OffsetY, Kind.INT, ModernChatConfigBase::featurePeek_OffsetY),
         PEEK_PADDING(Keys.featurePeek_Padding, Kind.INT, ModernChatConfigBase::featurePeek_Padding),
@@ -633,6 +637,7 @@ public interface ModernChatConfigBase extends
         @Override public int featureRedesign_MessageContainer_PaddingBottom() { return getInt(Keys.featureRedesign_MessageContainer_PaddingBottom, DEFAULTS.featureRedesign_MessageContainer_PaddingBottom()); }
         @Override public int featureRedesign_MessageContainer_PaddingRight() { return getInt(Keys.featureRedesign_MessageContainer_PaddingRight, DEFAULTS.featureRedesign_MessageContainer_PaddingRight()); }
         @Override public int featureRedesign_MessageContainer_LineSpacing() { return getInt(Keys.featureRedesign_MessageContainer_LineSpacing, DEFAULTS.featureRedesign_MessageContainer_LineSpacing()); }
+        @Override public int featureRedesign_MessageContainer_MessageSpacing() { return getInt(Keys.featureRedesign_MessageContainer_MessageSpacing, DEFAULTS.featureRedesign_MessageContainer_MessageSpacing()); }
         @Override public int featureRedesign_MessageContainer_ScrollStep() { return getInt(Keys.featureRedesign_MessageContainer_ScrollStep, DEFAULTS.featureRedesign_MessageContainer_ScrollStep()); }
         @Override public int featureRedesign_MessageContainer_TextShadow() { return getInt(Keys.featureRedesign_MessageContainer_TextShadow, DEFAULTS.featureRedesign_MessageContainer_TextShadow()); }
         @Override public int featureRedesign_MessageContainer_TextOutline() { return getInt(Keys.featureRedesign_MessageContainer_TextOutline, DEFAULTS.featureRedesign_MessageContainer_TextOutline()); }
@@ -697,6 +702,7 @@ public interface ModernChatConfigBase extends
         @Override public int featurePeek_TextShadow() { return getInt(Keys.featurePeek_TextShadow, DEFAULTS.featurePeek_TextShadow()); }
         @Override public int featurePeek_TextOutline() { return getInt(Keys.featurePeek_TextOutline, DEFAULTS.featurePeek_TextOutline()); }
         @Override public int featurePeek_LineSpacing() { return getInt(Keys.featurePeek_LineSpacing, DEFAULTS.featurePeek_LineSpacing()); }
+        @Override public int featurePeek_MessageSpacing() { return getInt(Keys.featurePeek_MessageSpacing, DEFAULTS.featurePeek_MessageSpacing()); }
         @Override public int featurePeek_OffsetX() { return getInt(Keys.featurePeek_OffsetX, DEFAULTS.featurePeek_OffsetX()); }
         @Override public int featurePeek_OffsetY() { return getInt(Keys.featurePeek_OffsetY, DEFAULTS.featurePeek_OffsetY()); }
         @Override public int featurePeek_Padding() { return getInt(Keys.featurePeek_Padding, DEFAULTS.featurePeek_Padding()); }
