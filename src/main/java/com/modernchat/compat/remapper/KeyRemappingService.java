@@ -163,6 +163,7 @@ public class KeyRemappingService implements ChatService {
             return;
 
         typing = false;
+        log.debug("[focus-debug] Key remapping locked (typing=false): camera keys move the camera");
         clientThread.invoke(() -> {
             // Modern Chat's own private message prompt may be carrying a message the
             // player just submitted; Modern Chat closes it once that is done
@@ -185,6 +186,7 @@ public class KeyRemappingService implements ChatService {
             return;
 
         typing = true;
+        log.debug("[focus-debug] Key remapping unlocked (typing=true): camera keys type into chat");
         clientThread.invoke(() -> {
             // Never close Modern Chat's own private message prompt (see lockChat)
             if (ChatUtil.OWN_PRIVATE_PROMPT_TARGET.get() != null)
