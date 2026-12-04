@@ -19,9 +19,15 @@ public final class RichLine
     private String duplicateKey;
     /** True if this message has a collapse count suffix like " (2)" */
     private boolean collapsed;
+    /** When the line disappears (epoch millis), or 0 to keep it */
+    private long expiresAt;
 
     // Cached values for performance
     private List<VisualLine> lineCache = null;
+
+    public boolean isExpired(long now) {
+        return expiresAt > 0 && now >= expiresAt;
+    }
 
     public void resetCache() {
         if (lineCache != null) {

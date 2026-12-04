@@ -5,6 +5,8 @@ import com.modernchat.common.ChatMode;
 import com.modernchat.common.MessageLine;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
+import net.runelite.api.EnumComposition;
+import net.runelite.api.IconID;
 import net.runelite.api.MenuAction;
 import net.runelite.api.Player;
 import net.runelite.api.events.ChatMessage;
@@ -59,37 +61,17 @@ public class ChatUtil
 
     private static final Pattern IMG_TAG_PATTERN = Pattern.compile("<img=(\\d+)>");
 
+    // The game's table of web pages broadcasts link to (enum_63), keyed by the index of a
+    // broadcast's link code in BROADCAST_LINK_CODES. No gameval constant names it.
+    private static final int BROADCAST_LINKS_ENUM = 63;
+    private static final String BROADCAST_LINK_CODES = "0123456789abcdefghijklmnopqrstuvwxyz";
+
     @Value
     public static class SenderReceiver {
         String senderName;
         String receiverName;
         int senderIconId; // -1 if none (first icon when multiple)
         List<Integer> senderIconIds; // all icons in order, empty if none
-    }
-
-    /**
-     * A dialog line, which arrives as {@code name|text} or {@code IMG:N|name|text}. Only the
-     * separators before the text are split, so a '|' inside the text stays.
-     */
-    @Value
-    static class DialogLine {
-        int iconId; // -1 if none
-        String name;
-        String text;
-
-        @Nullable
-        static DialogLine parse(String msg) {
-            int bar = msg.indexOf('|');
-            if (bar < 0) return null;
-
-            String head = msg.substring(0, bar);
-            String rest = msg.substring(bar + 1);
-            int icon = getModImageId(head);
-            int next = rest.indexOf('|');
-            if (icon != -1 && next >= 0)
-                return new DialogLine(icon, rest.substring(0, next), rest.substring(next + 1));
-            return new DialogLine(-1, head, rest);
-        }
     }
 
     public static int extractIconId(@Nullable String name) {
@@ -353,16 +335,19 @@ public class ChatUtil
         return "";
     }
 
-    public static int getModImageId(String msg) {
-        if (msg == null || msg.isEmpty())
-            return -1;
-        String idStr = msg.replace("IMG:", "");
-        try {
-            return Integer.parseInt(idStr);
-        } catch (NumberFormatException e) {
-            // Ignore and return default
-        }
-        return -1; // Default icon ID if not found
+    /**
+     * Whether a broadcast's link code names a web page, as the game's chat script
+     * ({@code chat_broadcast_parseurl}) decides: the code's first character indexes
+     * {@link #BROADCAST_LINK_CODES} into the game's table of broadcast links. Reads the game
+     * cache, so it must run on the client thread; elsewhere it answers false.
+     */
+    public static boolean hasBroadcastLink(Client client, String linkCode) {
+        if (linkCode.isEmpty() || !client.isClientThread()) return false;
+
+        EnumComposition links = client.getEnum(BROADCAST_LINKS_ENUM);
+        if (links == null) return false;
+        String url = links.getStringValue(BROADCAST_LINK_CODES.indexOf(linkCode.charAt(0)));
+        return url != null && !url.isEmpty();
     }
 
     public static @Nullable MessageLine createMessageLine(ChatMessage e, Client client) {
@@ -418,34 +403,37 @@ public class ChatUtil
         String originalMsg = e.getMessage();
         // Use filtered message if provided, otherwise use original
         String msg = filteredMessage != null ? filteredMessage : originalMsg;
-        // Only dialog lines pack their speaker into the text; anywhere else '|' is plain text
-        DialogLine dialog = type == ChatMessageType.DIALOG ? DialogLine.parse(msg) : null;
+        // Split off what the game's chatbox hides: task ids, link codes, NPC speakers, ...
+        ChatLineParts parts = ChatLineParts.of(type, msg);
         String receiverName = senderReceiver.getReceiverName();
         String senderName = senderReceiver.getSenderName();
         int senderIconId = senderReceiver.getSenderIconId();
         String prefix = ChatUtil.getCustomPrefix(e);
 
-        if (type == ChatMessageType.DIALOG) {
-            senderName = ColorUtil.wrapWithColorTag(dialog != null ? dialog.getName() : senderName, Color.CYAN);
+        // An NPC's speaker comes from the text (without one the game shows the text alone). It
+        // is only drawn: an NPC is no one to message, so it is not the line's sender
+        String shownName = senderName;
+        if (isNpcMessage(type)) {
+            String speaker = parts.getSpeaker();
+            shownName = StringUtil.isNullOrEmpty(speaker) ? null : ColorUtil.wrapWithColorTag(speaker, Color.CYAN);
+            senderName = null;
         }
 
         ChatMessageBuilder builder = new ChatMessageBuilder();
 
-        if (!StringUtil.isNullOrEmpty(senderName)) {
+        if (!StringUtil.isNullOrEmpty(shownName)) {
             // Render account-type icons (ironman, leagues, etc.) before the sender name.
             // senderName itself stays tag-free - it is used for tab keys and target names.
             for (int iconId : senderReceiver.getSenderIconIds()) {
                 builder.img(iconId);
             }
-            builder.append(senderName, false).append(": ");
+            builder.append(shownName, false).append(": ");
         }
 
-        String message = msg;
-        if (dialog != null) {
-            if (dialog.getIconId() != -1) {
-                builder.img(dialog.getIconId());
-            }
-            message = dialog.getText();
+        String message = parts.getText();
+        if (type == ChatMessageType.BROADCAST && hasBroadcastLink(client, parts.getData())) {
+            // The game marks a broadcast that links to a web page with a chain link icon
+            message = "<img=" + IconID.CHAIN_LINK.getIndex() + "> " + message;
         }
 
         // Game messages carry markup such as <int_0=500000><int_0:spacer> and color macros

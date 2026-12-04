@@ -68,6 +68,8 @@ public class MessageContainer extends Overlay
     private static final int DEFAULT_MAX_LINES = 20;
     private static final int MIN_THUMB_H = 24;
     private static final int SCROLL_TO_BOTTOM_SENTINEL = Integer.MAX_VALUE;
+    // The game's chat script empties a timed line 500 client cycles (20 ms each) after it arrives
+    private static final long TIMED_LINE_MILLIS = 10_000L;
 
     @Getter @Setter private int maxLines = DEFAULT_MAX_LINES;
 
@@ -221,7 +223,14 @@ public class MessageContainer extends Overlay
 
             // Flatten wrapped lines (oldest to newest)
             final List<VisualLine> all = new ArrayList<>(64);
+            final long now = System.currentTimeMillis();
+            boolean anyExpired = false;
             for (RichLine rl : lines) {
+                if (rl.isExpired(now)) {
+                    anyExpired = true;
+                    continue;
+                }
+
                 if (!config.isShowPrivateMessages() && ChatUtil.isPrivateMessage(rl.getType())) {
                     continue;
                 }
@@ -242,6 +251,8 @@ public class MessageContainer extends Overlay
                 if (cache != null && !cache.isEmpty())
                     all.addAll(cache);
             }
+            if (anyExpired)
+                lines.removeIf(rl -> rl.isExpired(now));
 
             // Measure content height and auto-stick to bottom when needed
             contentHeightPx = all.size() * lineH + 5;
@@ -635,8 +646,8 @@ public class MessageContainer extends Overlay
     }
 
     private RichLine parseRich(String s, Color base, ChatMessageType type, long timestamp, String prefix) {
-        RichLine out = new RichLine();
-        out.setTimestamp(timestamp);
+        final long expiresAt = expiryOf(type, timestamp);
+        RichLine out = newRow(type, timestamp, expiresAt);
         if (s == null) return out;
 
         // Timestamp color: use configured color if not transparent, else use line color
@@ -655,12 +666,26 @@ public class MessageContainer extends Overlay
         for (int n = 0; n < parsed.size(); n++) {
             if (n > 0) {
                 pushRich(out);
-                out = new RichLine();
+                out = newRow(type, timestamp, expiresAt);
             }
             out.getSegs().addAll(parsed.get(n));
         }
 
         return out;
+    }
+
+    /** A row of a message; every row of it shares the type, time and expiry, so it filters and expires as one. */
+    private static RichLine newRow(ChatMessageType type, long timestamp, long expiresAt) {
+        RichLine row = new RichLine();
+        row.setType(type);
+        row.setTimestamp(timestamp);
+        row.setExpiresAt(expiresAt);
+        return row;
+    }
+
+    /** The game blanks a {@link ChatMessageType#TENSECTIMEOUT} line 10 seconds after it arrives. */
+    static long expiryOf(ChatMessageType type, long timestamp) {
+        return type == ChatMessageType.TENSECTIMEOUT ? timestamp + TIMED_LINE_MILLIS : 0L;
     }
 
     private List<VisualLine> wrapRichLine(RichLine rl, FontMetrics fm, int maxWidth)
@@ -878,6 +903,7 @@ public class MessageContainer extends Overlay
         copy.setSender(source.getSender());
         copy.setReceiver(source.getReceiver());
         copy.setTargetName(source.getTargetName());
+        copy.setExpiresAt(source.getExpiresAt());
 
         // Text segments are safe to share. Icons are not: each container remembers the icon it
         // laid a line out with, to notice when the slot changes.
