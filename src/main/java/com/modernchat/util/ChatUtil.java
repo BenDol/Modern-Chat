@@ -246,6 +246,26 @@ public class ChatUtil
         return name;
     }
 
+    /** Message types a player typed, whose sender is a player the menu can act on */
+    private static final Set<ChatMessageType> PLAYER_CHAT_TYPES = EnumSet.of(
+        ChatMessageType.PUBLICCHAT,
+        ChatMessageType.MODCHAT,
+        ChatMessageType.AUTOTYPER,
+        ChatMessageType.MODAUTOTYPER,
+        ChatMessageType.PRIVATECHAT,
+        ChatMessageType.MODPRIVATECHAT,
+        ChatMessageType.PRIVATECHATOUT,
+        ChatMessageType.FRIENDSCHAT,
+        ChatMessageType.CLAN_CHAT,
+        ChatMessageType.CLAN_GUEST_CHAT,
+        ChatMessageType.CLAN_GIM_CHAT
+    );
+
+    /** Whether a player typed the message (public, private, friends, clan or group chat). */
+    public static boolean isPlayerChatMessage(@Nullable ChatMessageType type) {
+        return type != null && PLAYER_CHAT_TYPES.contains(type);
+    }
+
     public static boolean isClanMessage(ChatMessageType type) {
         return type == ChatMessageType.CLAN_CHAT
             || type == ChatMessageType.CLAN_MESSAGE

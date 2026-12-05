@@ -1763,6 +1763,17 @@ public class ChatOverlay extends OverlayPanel
 
             String targetName = hit.getTargetName();
             if (targetName != null && !targetName.isBlank() && !targetName.equals(getLocalPlayerName())) {
+                // Shown under Message (entries inserted at the same index stack upwards).
+                // Friend and ignore are left to the game: adding menu entries that send
+                // actions to the server is not allowed on the Plugin Hub
+                if (ChatUtil.isPlayerChatMessage(hit.getLine().getType())) {
+                    rootMenu.createMenuEntry(2)
+                        .setOption("Copy name")
+                        .setTarget(ColorUtil.wrapWithColorTag(targetName, Color.WHITE))
+                        .setType(MenuAction.RUNELITE)
+                        .onClick(me -> copyToClipboardIfFree(Text.sanitize(targetName)));
+                }
+
                 rootMenu.createMenuEntry(2)
                     .setOption("Message " + ColorUtil.wrapWithColorTag(targetName, Color.ORANGE))
                     .setType(MenuAction.RUNELITE)
