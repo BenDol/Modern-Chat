@@ -50,10 +50,6 @@ _Note: Private chats can be closed using **Escape** key or submitting an empty m
 
 ---
 
+## Credits
 
-
-
-
-
-
-
+- [PHYSIQUE-sys](https://github.com/PHYSIQUE-sys) - player actions on chat names, including Copy name ([#73](https://github.com/BenDol/Modern-Chat/pull/73))
