@@ -15,7 +15,6 @@ import net.runelite.api.events.ClientTick;
 import net.runelite.api.events.ScriptCallbackEvent;
 import net.runelite.api.events.ScriptPostFired;
 import net.runelite.api.gameval.InterfaceID;
-import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
@@ -433,19 +432,7 @@ public class KeyRemappingService implements ChatService {
             return false;
         }
 
-        // If the search box on the world map is open and focused, ~keypress_permit blocks the keypress
-        Widget worldMapSearch = client.getWidget(InterfaceID.Worldmap.MAPLIST_DISPLAY);
-        if (worldMapSearch != null && client.getVarcIntValue(VarClientID.WORLDMAP_SEARCHING) == 1) {
-            return false;
-        }
-
-        // The report interface blocks input due to 162:54 being hidden, however player/npc dialog and
-        // options do this too, and so we can't disable remapping just due to 162:54 being hidden.
-        Widget report = client.getWidget(InterfaceID.Reportabuse.UNIVERSE);
-        if (report != null) {
-            return false;
-        }
-
-        return client.getFocusedInputFieldWidget() == null;
+        // The world map search, the report interface or a focused input field takes the keys
+        return !ClientUtil.isGameInputFocused(client);
     }
 }

@@ -15,6 +15,10 @@ public abstract class AbstractChatFeature<T extends ChatFeatureConfig> implement
 
     private ConfigChangedHandler configChangeHandler;
 
+    // Whether the feature is started. The Enable setting is compared against this rather than
+    // the change's old value, which is null while the setting still holds its default.
+    private volatile boolean running = false;
+
     protected AbstractChatFeature(ModernChatConfig config, EventBus eventBus) {
         this.config = partitionConfig(config);
         this.eventBus = eventBus;
@@ -33,6 +37,7 @@ public abstract class AbstractChatFeature<T extends ChatFeatureConfig> implement
 
     @Override
     public void startUp() {
+        running = true;
         eventBus.register(this);
 
         if (configChangeHandler == null) {
@@ -43,6 +48,7 @@ public abstract class AbstractChatFeature<T extends ChatFeatureConfig> implement
 
     @Override
     public void shutDown(boolean fullShutdown) {
+        running = false;
         eventBus.unregister(this);
 
         if (fullShutdown) {
@@ -66,13 +72,13 @@ public abstract class AbstractChatFeature<T extends ChatFeatureConfig> implement
                 return;
 
             if (key.endsWith("_Enabled")) {
-                // If the feature is disabled, we can soft-shut it down
-                boolean currentlyEnabled = Boolean.parseBoolean(e.getOldValue());
-                boolean enabling = Boolean.parseBoolean(e.getNewValue());
-                if (!enabling && currentlyEnabled) {
+                // If the feature is disabled, we can soft-shut it down. The setting is read back
+                // (an unset value reads as its default) and compared with whether it runs.
+                boolean enabling = isEnabled();
+                if (!enabling && running) {
                     shutDown();
                     eventBus.post(new FeatureStoppedEvent(AbstractChatFeature.this));
-                } else if (enabling && !currentlyEnabled) {
+                } else if (enabling && !running) {
                     startUp();
                     eventBus.post(new FeatureStartedEvent(AbstractChatFeature.this));
                 }

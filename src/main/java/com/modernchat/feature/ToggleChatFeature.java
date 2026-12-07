@@ -114,7 +114,7 @@ public class ToggleChatFeature extends AbstractChatFeature<ToggleChatFeatureConf
 		keyManager.registerKeyListener(this);
 
 		if (loggedIn) {
-			clientThread.invokeAtTickEnd(() -> setHidden(config.featureToggle_StartHidden()));
+			clientThread.invokeAtTickEnd(() -> setHidden(config.featureToggle_StartHidden(), false));
 		}
 	}
 
@@ -128,7 +128,7 @@ public class ToggleChatFeature extends AbstractChatFeature<ToggleChatFeatureConf
 		// still queued on the client thread (the invoke re-checks pendingOpen).
 		endPendingOpen();
 
-		clientThread.invoke(() -> setHidden(false));
+		clientThread.invoke(() -> setHidden(false, false));
 	}
 
 	@Override
@@ -184,10 +184,9 @@ public class ToggleChatFeature extends AbstractChatFeature<ToggleChatFeatureConf
 		if (chatProxy.isSystemWidgetActive())
 			return;
 
-		// Another widget owns keyboard input (world map search, etc.). This is the
-		// AWT-safe part of KeyRemappingService.chatboxFocused(); the widget-dependent
-		// checks are re-run on the client thread in canOpenChatCT() below.
-		if (client.getFocusedInputFieldWidget() != null)
+		// Another game input owns the keyboard (world map search, etc.); a per-tick
+		// snapshot here, re-checked on the client thread in canOpenChatCT() below.
+		if (chatProxy.isGameInputFocused())
 			return;
 
 		// Consume so the client never sees the char; it is seeded below instead.
@@ -278,7 +277,7 @@ public class ToggleChatFeature extends AbstractChatFeature<ToggleChatFeatureConf
 		if (ClientUtil.isSystemWidgetActive(client))
 			return false;
 
-		if (client.getFocusedInputFieldWidget() != null)
+		if (ClientUtil.isGameInputFocused(client))
 			return false;
 
 		// Bank pin keypad visible - don't open over the Keyboard Bankpin feature
@@ -336,12 +335,22 @@ public class ToggleChatFeature extends AbstractChatFeature<ToggleChatFeatureConf
 			return;
 		}
 
+		// Enter belongs to the world map search (or another game input) while it has the keyboard
+		if (chatProxy.isGameInputFocused()) {
+			return;
+		}
+
 		clientThread.invokeLater(() -> {
 			// If we are currently typing in a system prompt,
 			// do not toggle chat visibility.
 			if (ClientUtil.isSystemWidgetActive(client)) {
 				log.debug("Toggle aborted, system widget active");
 				cancelDeferredHide();
+				return;
+			}
+
+			if (ClientUtil.isGameInputFocused(client)) {
+				log.debug("Toggle aborted, a game input has the keyboard");
 				return;
 			}
 
@@ -354,7 +363,7 @@ public class ToggleChatFeature extends AbstractChatFeature<ToggleChatFeatureConf
 			}
 
 			boolean hidden = !chatProxy.isHidden();
-			setHidden(hidden);
+			setHidden(hidden, true); // the toggle key opens the chat to type in
 		});
 
 		//e.consume();
@@ -368,7 +377,7 @@ public class ToggleChatFeature extends AbstractChatFeature<ToggleChatFeatureConf
 				if (config.featureToggle_StartHidden()) {
 					scheduleDeferredHide();
 				} else {
-					setHidden(false);
+					setHidden(false, false);
 				}
 			});
 			loggedIn = true;
@@ -459,11 +468,12 @@ public class ToggleChatFeature extends AbstractChatFeature<ToggleChatFeatureConf
 	}
 
 	public void hide() {
-		setHidden(true);
+		setHidden(true, false);
 	}
 
+	/** Opens the chat to type in: shown with the input focused. */
 	public void show() {
-		setHidden(false);
+		setHidden(false, true);
 	}
 
 	public void scheduleDeferredHide() {
@@ -478,7 +488,12 @@ public class ToggleChatFeature extends AbstractChatFeature<ToggleChatFeatureConf
 		deferTimeoutTicksLeft = 0;
 	}
 
-	private void setHidden(boolean hidden) {
+	/**
+	 * Shows or hides the chat. A show with {@code focus} is the player opening it to type: the
+	 * input takes the keys and Key Remapping stops remapping them. A show without it (login,
+	 * the feature turning off) leaves the keys with the game, so nothing is posted.
+	 */
+	private void setHidden(boolean hidden, boolean focus) {
 		cancelDeferredHide();
 
 		Widget root = widgetBucket.getChatWidget();
@@ -491,7 +506,12 @@ public class ToggleChatFeature extends AbstractChatFeature<ToggleChatFeatureConf
 			return;
 
 		chatProxy.setHidden(hidden);
-		eventBus.post(new ChatToggleEvent(hidden));
+		if (hidden) {
+			eventBus.post(new ChatToggleEvent(true));
+		} else if (focus && !chatProxy.isHidden()) {
+			chatProxy.focusInput();
+			eventBus.post(new ChatToggleEvent(false));
+		}
 	}
 
 	private boolean isCanvasFocused() {

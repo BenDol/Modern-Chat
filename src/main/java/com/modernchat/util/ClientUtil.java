@@ -130,6 +130,25 @@ public class ClientUtil
         return false;
     }
 
+    /**
+     * Whether a game input other than the chat owns the keyboard: the world map search, the
+     * report interface, or any focused input field. Enter and Escape belong to it then.
+     * MUST be on client thread.
+     */
+    public static boolean isGameInputFocused(Client client) {
+        // While the world map search is focused, ~keypress_permit blocks the chatbox keys
+        if (client.getVarcIntValue(VarClientID.WORLDMAP_SEARCHING) == 1
+            && client.getWidget(InterfaceID.Worldmap.MAPLIST_DISPLAY) != null)
+            return true;
+
+        // The report interface hides 162:54 to block the chatbox keys. Dialogs hide it too, so
+        // the interface itself is checked, not 162:54
+        if (client.getWidget(InterfaceID.Reportabuse.UNIVERSE) != null)
+            return true;
+
+        return client.getFocusedInputFieldWidget() != null;
+    }
+
     public static boolean isPmComposeOpen(Client client) {
         try {
             String t = client.getVarcStrValue(VarClientID.FRIENDTOMESSAGE);

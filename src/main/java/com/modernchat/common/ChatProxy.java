@@ -28,6 +28,7 @@ public class ChatProxy
     @Inject private MessageService messageService;
 
     private final AtomicBoolean systemWidgetActive = new AtomicBoolean(false);
+    private final AtomicBoolean gameInputFocused = new AtomicBoolean(false);
 
     @Getter
     @Setter
@@ -92,6 +93,7 @@ public class ChatProxy
             if (!modernChat.isPrivateTabOpen(currentTarget)) {
                 modernChat.setHidden(false);
                 modernChat.selectPrivateTab(currentTarget);
+                modernChat.focusInput();
             }
             return false;
         } else {
@@ -115,6 +117,12 @@ public class ChatProxy
 
     public boolean isInputFocused() {
         return modernChat.isEnabled() && modernChat.isInputFocused();
+    }
+
+    /** Puts the caret in Modern Chat's input, for a show the player asked to type in. */
+    public void focusInput() {
+        if (modernChat.isEnabled())
+            modernChat.focusInput();
     }
 
     public void setHidden(boolean hidden) {
@@ -164,16 +172,26 @@ public class ChatProxy
 
     /**
      * Thread-safe snapshot of {@link ClientUtil#isSystemWidgetActive(Client)}.
-     * Updated every client tick via {@code refreshSystemWidgetActive()}.
+     * Updated every client tick via {@code refreshWidgetState()}.
      */
     public boolean isSystemWidgetActive() {
         return systemWidgetActive.get();
     }
 
     /**
+     * Thread-safe snapshot of {@link ClientUtil#isGameInputFocused(Client)}: the world map
+     * search or another game input owns the keyboard, so the chat leaves Enter and Escape alone.
+     * Updated every client tick via {@code refreshWidgetState()}.
+     */
+    public boolean isGameInputFocused() {
+        return gameInputFocused.get();
+    }
+
+    /**
      * Must be called on the client thread (e.g. from onClientTick).
      */
-    public void refreshSystemWidgetActive() {
+    public void refreshWidgetState() {
         systemWidgetActive.set(ClientUtil.isSystemWidgetActive(client));
+        gameInputFocused.set(ClientUtil.isGameInputFocused(client));
     }
 }

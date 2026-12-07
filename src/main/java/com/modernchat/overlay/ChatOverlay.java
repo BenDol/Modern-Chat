@@ -239,6 +239,11 @@ public class ChatOverlay extends OverlayPanel
     @Getter private volatile boolean hidden = false;
     @Getter private volatile boolean legacyShowing = false;
     @Getter private boolean wasHidden = false;
+    // Whether the player was typing when the game's chatbox took over (a dialog, a prompt), so
+    // focus comes back with the chat only then. Cleared by any show.
+    private boolean refocusAfterLegacy = false;
+    // Whether a game input (the world map search) had the keyboard last client tick
+    private boolean gameInputFocused = false;
 
     // Shared decider for message containers; runs on the AWT mouse thread
     private final Function<MessageContainer, Boolean> containerCanShowDecider = c -> !isHidden();
@@ -1518,9 +1523,7 @@ public class ChatOverlay extends OverlayPanel
             messageContainer.setScrollOffsetPx(Integer.MAX_VALUE);
             messageContainer.setAlpha(1f);
         }
-
-        if (!inputFocused)
-            focusInput(); // autofocus input when switching tabs
+        // Switching tabs leaves typing as it was; the input takes focus only when asked
     }
 
     private void selectAllContainer() {
@@ -1645,6 +1648,14 @@ public class ChatOverlay extends OverlayPanel
 
     @Subscribe
     public void onClientTick(ClientTick tick) {
+        // The player clicked into the world map search or another game input while typing in
+        // the chat: the keys go there now. Only on the change, so a click back into the chat
+        // input while that field stays open keeps working.
+        boolean gameInput = ClientUtil.isGameInputFocused(client);
+        if (gameInput && !gameInputFocused && inputFocused)
+            releaseInputFocus();
+        gameInputFocused = gameInput;
+
         gameChatBridge.syncPrivatePrompt(getPrivatePromptTarget());
 
         // While legacy chat is showing (bank search, GE search, dialogs, etc.) the
@@ -2019,6 +2030,8 @@ public class ChatOverlay extends OverlayPanel
 
         this.hidden = hidden;
 
+        // Showing never focuses the input by itself: the keys stay with the game until the
+        // player asks to type (the toggle key, a click on the input), see focusInput()
         if (hidden) {
             unfocusInput();
             resizePanel.resetCursor();
@@ -2028,7 +2041,8 @@ public class ChatOverlay extends OverlayPanel
             if (messageContainer != null)
                 messageContainer.clearChatWidget();
         } else {
-            focusInput();
+            // Any show settles what a dialog left behind (see hideLegacyChat)
+            refocusAfterLegacy = false;
         }
 
         eventBus.post(new ModernChatVisibilityChangeEvent(!this.hidden));
@@ -2060,9 +2074,9 @@ public class ChatOverlay extends OverlayPanel
     }
 
     /**
-     * The other half of releaseInputFocus(): a click that focused the input (on the input
-     * or a tab) tells listeners the player is typing again, so Key Remapping stops turning
-     * the letters they type into camera keys.
+     * The other half of releaseInputFocus(): a click that focused the input tells listeners
+     * the player is typing again, so Key Remapping stops turning the letters they type into
+     * camera keys.
      */
     private void noteInputFocusTaken(boolean wasFocused) {
         if (!wasFocused && inputFocused)
@@ -2205,10 +2219,10 @@ public class ChatOverlay extends OverlayPanel
 
     public boolean submitInput(KeyEvent e) {
         if (!inputFocused) {
+            // Enter on the shown chat starts typing. The toggle feature never sees this key
+            // (it is consumed), so tell Key Remapping here whatever the toggle setting.
             focusInput();
-            if (!mainConfig.featureToggle_Enabled()) {
-                eventBus.post(new ChatToggleEvent(false));
-            }
+            noteInputFocusTaken(false);
             e.consume();
             return false;
         }
@@ -2836,8 +2850,10 @@ public class ChatOverlay extends OverlayPanel
     }
 
     public void showLegacyChat(boolean tryHideOverlay) {
-        if (!legacyShowing)
+        if (!legacyShowing) {
             wasHidden = hidden; // remember if we were hidden before
+            refocusAfterLegacy = inputFocused; // and whether the player was typing
+        }
         legacyShowing = true;
         resetChatbox(true);
 
@@ -2863,7 +2879,11 @@ public class ChatOverlay extends OverlayPanel
         resizeChatbox(desiredChatWidth, desiredChatHeight);
 
         if (ClientUtil.setChatHidden(client, true) && (tryShowOverlay || !mainConfig.featureToggle_Enabled())) {
+            // The chat comes back as it was before the dialog: typing only if the player was
+            boolean refocus = refocusAfterLegacy; // the show below clears it
             setHidden(wasHidden && mainConfig.featureToggle_Enabled());
+            if (refocus && !hidden)
+                focusInput();
         }
     }
 
@@ -3426,9 +3446,7 @@ public class ChatOverlay extends OverlayPanel
                 // Only select if we did not drop/reorder
                 if (!didReorder && pendingSelectTabKey != null) {
                     pendingDefaultMode = null; // the player's own pick wins over a late default
-                    boolean wasFocused = inputFocused;
                     selectTabByKey(pendingSelectTabKey);
-                    noteInputFocusTaken(wasFocused);
                 }
 
                 // reset drag state
@@ -3473,22 +3491,23 @@ public class ChatOverlay extends OverlayPanel
             if (isHidden())
                 return;
 
+            // The world map search or another game input has the keyboard: Enter and Escape
+            // are its own, so leave every key alone unless the player is typing in the chat
+            if (!inputFocused && chatProxyProvider.get().isGameInputFocused())
+                return;
+
             final boolean shift = e.isShiftDown();
             final boolean ctrl = e.isControlDown();
             final boolean alt = e.isAltDown();
 
             // Hide hotkey is handled by ToggleChatFeature to avoid duplicate calls
             // and ensure KeyRemapping sees the event to exit typing mode.
-            // Only consume here when the Toggle feature is disabled (so the overlay
+            // Only handled here when the Toggle feature is disabled (so the overlay
             // alone is responsible for unfocusing input).
             Keybind hideKb = mainConfig.featureToggle_EscapeHides();
             if (hideKb != null && !Keybind.NOT_SET.equals(hideKb) && hideKb.matches(e)) {
-                if (!mainConfig.featureToggle_Enabled()) {
-                    if (inputFocused) {
-                        unfocusInput();
-                    }
-                    e.consume();
-                }
+                if (!mainConfig.featureToggle_Enabled())
+                    leaveTyping(e);
                 return;
             }
 
@@ -3576,13 +3595,8 @@ public class ChatOverlay extends OverlayPanel
                 case KeyEvent.VK_ESCAPE:
                     // Escape is handled by ToggleChatFeature to avoid duplicate calls
                     // and ensure KeyRemapping sees the event to exit typing mode
-                    if (!mainConfig.featureToggle_Enabled()) {
-                        if (inputFocused) {
-                            unfocusInput();
-                            eventBus.post(new ChatToggleEvent(true));
-                        }
-                        e.consume();
-                    }
+                    if (!mainConfig.featureToggle_Enabled())
+                        leaveTyping(e);
                     break;
                 case KeyEvent.VK_TAB: {
                     if (inputFocused) {
@@ -3656,6 +3670,18 @@ public class ChatOverlay extends OverlayPanel
                 caretOn = true;
                 lastBlinkMs = System.currentTimeMillis();
             }
+        }
+
+        /**
+         * The hide key with the Toggle feature off: it ends typing, and only then is it the
+         * chat's (as Key Remapping blocks Escape when leaving typing). Otherwise it reaches the
+         * game, which closes the open interface.
+         */
+        private void leaveTyping(KeyEvent e) {
+            if (!inputFocused)
+                return;
+            releaseInputFocus();
+            e.consume();
         }
 
         @Override

@@ -529,7 +529,7 @@ public class ModernChatPlugin extends Plugin {
 
 	@Subscribe(priority = 1)
 	public void onClientTick(ClientTick e) {
-		chatProxy.refreshSystemWidgetActive();
+		chatProxy.refreshWidgetState();
 
 		// Poll dialog state every tick to catch changes missed by WidgetLoaded/WidgetClosed
 		// (e.g. game reusing widgets for the same NPC, or dialogs closing without events)
