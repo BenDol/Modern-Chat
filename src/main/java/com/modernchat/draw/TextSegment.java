@@ -26,9 +26,23 @@ public class TextSegment implements Segment
         this.decoration = decoration == null ? TextDecoration.NONE : decoration;
     }
 
-    /** A plain text segment with this segment's color and decoration. */
-    public TextSegment withText(String t) {
-        return new TextSegment(t, color, decoration);
+    /** The same kind of segment with other text. */
+    public final TextSegment withText(String t) {
+        return create(t, color, decoration);
+    }
+
+    /**
+     * This segment for a line whose base color changed. Only what was drawn in that very color
+     * object changes: a color the message itself asked for stays, even if it looks the same.
+     */
+    public final TextSegment recolored(Color from, Color to) {
+        TextDecoration newDecoration = decoration.recolored(from, to);
+        return color == from || newDecoration != decoration
+            ? create(text, color == from ? to : color, newDecoration) : this;
+    }
+
+    protected TextSegment create(String t, Color c, TextDecoration d) {
+        return new TextSegment(t, c, d);
     }
 
     @Override

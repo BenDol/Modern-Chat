@@ -3,9 +3,13 @@ package com.modernchat;
 import com.modernchat.service.ProfileService;
 import com.modernchat.service.SpamFilterService;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.ui.ColorScheme;
+import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.PluginPanel;
 import net.runelite.client.util.Filepath;
 
+import javax.annotation.Nullable;
+import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JLabel;
@@ -16,6 +20,7 @@ import javax.swing.JScrollPane;
 import javax.swing.ListSelectionModel;
 import javax.swing.border.EmptyBorder;
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.Font;
 import java.awt.GridLayout;
 import java.awt.Toolkit;
@@ -41,6 +46,8 @@ public class ModernChatPanel extends PluginPanel
     private final JButton saveBtn = new JButton("Save");
     private final JButton saveAsBtn = new JButton("Save As");
     private final JButton importSpamBtn = new JButton("Import Spam List");
+    private final JLabel builtInHint = new JLabel("<html>Built-in designs can't be changed.<br>"
+        + "Select one, then use Save As<br>to make your own copy.</html>");
 
     public ModernChatPanel(ProfileService profileService, SpamFilterService spamFilterService,
                            ConfigManager configManager) {
@@ -63,6 +70,8 @@ public class ModernChatPanel extends PluginPanel
 
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         list.setVisibleRowCount(10);
+        list.setCellRenderer(new ProfileRenderer());
+        list.addListSelectionListener(e -> updateSaveState());
         list.addMouseListener(new MouseAdapter()
         {
             @Override
@@ -77,7 +86,14 @@ public class ModernChatPanel extends PluginPanel
 
         JPanel buttons = new JPanel(new GridLayout(3, 1, 0, 3));
         buttons.add(selectBtn);
-        add(buttons, BorderLayout.SOUTH);
+
+        builtInHint.setFont(FontManager.getRunescapeSmallFont());
+        builtInHint.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+
+        JPanel bottom = new JPanel(new BorderLayout(0, 8));
+        bottom.add(builtInHint, BorderLayout.NORTH);
+        bottom.add(buttons, BorderLayout.CENTER);
+        add(bottom, BorderLayout.SOUTH);
 
         JPanel inner = new JPanel(new GridLayout(2, 2, 3, 3));
         inner.add(saveBtn);
@@ -111,15 +127,20 @@ public class ModernChatPanel extends PluginPanel
         model.clear();
         try {
             profileService.loadAllProfiles();
-            for (String name : profileService.getProfiles().keySet()) {
-                model.addElement(name);
-            }
-            updateActiveLabel();
+            listProfiles();
         } catch (Exception ex) {
+            listProfiles(); // the built-in designs don't need the profiles folder
             JOptionPane.showMessageDialog(this,
                 "Failed to load profiles:\n" + ex.getMessage(),
                 "Modern Chat", JOptionPane.ERROR_MESSAGE);
         }
+    }
+
+    private void listProfiles() {
+        for (String name : profileService.getProfiles().keySet()) {
+            model.addElement(name);
+        }
+        updateActiveLabel();
     }
 
     private void setActiveFromSelection() {
@@ -149,6 +170,20 @@ public class ModernChatPanel extends PluginPanel
         String active = profileService.getActiveProfileName().orElse("(none)");
         activeLabel.setText("Active: " + active);
         list.setSelectedValue(active, true);
+        updateSaveState();
+    }
+
+    /** The profile Save writes to: the selected one, or the active one when none is selected. */
+    private @Nullable String saveTarget() {
+        String selected = list.getSelectedValue();
+        return selected != null ? selected : profileService.getActiveProfileName().orElse(null);
+    }
+
+    /** Save would overwrite a built-in design, so it is off for those and the hint points to Save As. */
+    private void updateSaveState() {
+        boolean builtIn = ProfileService.isBuiltIn(saveTarget());
+        saveBtn.setEnabled(!builtIn);
+        builtInHint.setVisible(builtIn);
     }
 
     private void copyProfilesFolderPath() {
@@ -182,10 +217,7 @@ public class ModernChatPanel extends PluginPanel
 
     private void saveCurrentSettingsToProfile() {
         // Choose default name: selection -> active -> prompt
-        String name = list.getSelectedValue();
-        if (name == null) {
-            name = profileService.getActiveProfileName().orElse(null);
-        }
+        String name = saveTarget();
         if (name == null) {
             name = JOptionPane.showInputDialog(this,
                 "Enter a profile name to save current settings:",
@@ -193,6 +225,7 @@ public class ModernChatPanel extends PluginPanel
             if (name == null || name.trim().isEmpty()) return; // cancelled
             name = name.trim();
         }
+        if (rejectBuiltInName(name)) return;
 
         // Confirm overwrite
         int res = JOptionPane.showConfirmDialog(this,
@@ -240,6 +273,8 @@ public class ModernChatPanel extends PluginPanel
             return;
         }
 
+        if (rejectBuiltInName(name)) return;
+
         // enforce "new" unless the user explicitly agrees to overwrite
         boolean exists;
         try {
@@ -283,6 +318,15 @@ public class ModernChatPanel extends PluginPanel
             JOptionPane.showMessageDialog(this, "Failed to save profile:\n" + ex.getMessage(),
                 "Modern Chat", JOptionPane.ERROR_MESSAGE);
         }
+    }
+
+    private boolean rejectBuiltInName(String name) {
+        if (!ProfileService.isBuiltIn(name)) return false;
+
+        JOptionPane.showMessageDialog(this,
+            "\"" + name + "\" is a built-in design and can't be changed.\nPlease choose another name.",
+            "Modern Chat", JOptionPane.WARNING_MESSAGE);
+        return true;
     }
 
     /**
@@ -333,5 +377,29 @@ public class ModernChatPanel extends PluginPanel
         if (s.toLowerCase(Locale.ROOT).endsWith(".json"))
             s = s.substring(0, s.length() - 5);
         return s;
+    }
+
+    /** Marks the built-in designs in the profile list. */
+    private static final class ProfileRenderer extends DefaultListCellRenderer
+    {
+        private final JPanel row = new JPanel(new BorderLayout());
+        private final JLabel tag = new JLabel("Built-in");
+
+        private ProfileRenderer() {
+            tag.setFont(FontManager.getRunescapeSmallFont());
+            tag.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+            tag.setBorder(new EmptyBorder(0, 6, 0, 6));
+            row.add(tag, BorderLayout.EAST);
+        }
+
+        @Override
+        public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                      boolean selected, boolean focused) {
+            super.getListCellRendererComponent(list, value, index, selected, focused);
+            row.add(this, BorderLayout.CENTER);
+            row.setBackground(getBackground());
+            tag.setVisible(ProfileService.isBuiltIn(String.valueOf(value)));
+            return row;
+        }
     }
 }

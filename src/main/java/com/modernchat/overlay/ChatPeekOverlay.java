@@ -8,6 +8,7 @@ import com.modernchat.util.ChatUtil;
 import com.modernchat.util.ClientUtil;
 import com.modernchat.util.StringUtil;
 import net.runelite.api.ChatMessageType;
+import net.runelite.api.Point;
 
 import javax.inject.Inject;
 import javax.inject.Provider;
@@ -33,9 +34,12 @@ public class ChatPeekOverlay extends MessageContainer
     @Override
     protected Rectangle calculateViewPort(Rectangle r) {
         Rectangle viewPort = super.calculateViewPort(r);
-        return new Rectangle(
-            (config.isFollowChatBox() ? viewPort.x : 0),
-            (config.isFollowChatBox() ? viewPort.y : (client.getCanvasHeight() - viewPort.height)),
+        if (viewPort == null || config.isFollowChatBox())
+            return viewPort;
+
+        // The bottom left of the game
+        Point offset = config.getOffset();
+        return new Rectangle(offset.getX(), client.getCanvasHeight() - viewPort.height + offset.getY(),
             viewPort.width, viewPort.height);
     }
 

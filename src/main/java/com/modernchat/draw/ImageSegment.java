@@ -27,6 +27,11 @@ public final class ImageSegment extends TextSegment
         return new ImageSegment(id, color);
     }
 
+    @Override
+    protected ImageSegment create(String t, Color c, TextDecoration d) {
+        return new ImageSegment(id, c);
+    }
+
     /** Width in pixels: the icon's, or 0 for a missing icon, which the game also skips. */
     public static int widthOf(Image icon) {
         return icon != null ? Math.max(0, icon.getWidth(null)) : 0;

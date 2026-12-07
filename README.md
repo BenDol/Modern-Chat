@@ -1,54 +1,92 @@
-# Modern Chat
+<p align="center">
+  <img src="docs/images/hero.jpg" alt="Old School chat, made modern" width="100%">
+</p>
 
-**Note:** The `Paste` feature was denied due to violating Jagex classification: https://github.com/runelite/plugin-hub/pull/8828#issuecomment-3200730451
+<h3 align="center">A cleaner chat for Old School RuneScape</h3>
 
-**Preview Video:**
+<p align="center">
+  Talk in tabs, hide the chat when you don't need it, and make it look the way you like.
+</p>
 
-[![IMAGE ALT TEXT HERE](https://img.youtube.com/vi/a6H9e2_dk3s/0.jpg)](https://www.youtube.com/watch?v=a6H9e2_dk3s)
+<br>
 
-[modern-chat-input.webm](https://github.com/user-attachments/assets/c5a8e472-12b4-4420-a2be-924fe8977a51)
+<p align="center">
+  <img src="docs/images/designs.jpg" alt="Three designs: Glass, Midnight and Gold" width="100%">
+</p>
 
-[Chat Toggle](https://github.com/user-attachments/assets/60398bed-d005-4f74-91b9-3988c2187ce2)
+<p align="center">
+  Three designs to start from. Change any color, font or size to make it yours.
+</p>
 
-_Note: Keystrokes are **NOT** captured in the chat input while the chat is hidden_
+<br>
 
----
+<p align="center">
+  <img src="docs/images/private-messages.jpg" alt="Every conversation in its own tab" width="100%">
+</p>
 
-[Auto Hide](https://github.com/user-attachments/assets/2a254122-1151-438c-9f29-418739d6a2df)
+<p align="center">
+  Right-click a player and choose <b>Chat with</b> to open their tab.
+</p>
 
-_Note: Toggle keybind can be changed in the settings, it defaults to **Enter**_
+<br>
 
----
+<p align="center">
+  <img src="docs/images/peek.jpg" alt="Hide the chat, keep the messages" width="100%">
+</p>
 
-[Anchoring Private Chat](https://github.com/user-attachments/assets/064b807a-43de-44e0-a38f-4753afcf095d)
+<p align="center">
+  <kbd>Enter</kbd> shows or hides the chat.
+</p>
 
-_Note: Private Chat Anchoring can be enabled/disabled in the settings_
+<br>
 
----
+<p align="center">
+  <img src="docs/images/commands.jpg" alt="Private messages, no mouse needed: type /w or /pm to start a chat, /r to reply" width="100%">
+</p>
 
-[Peek Overlay](https://github.com/user-attachments/assets/e022f8e5-a87c-4cdc-b049-fef0b5076ae9)
+<p align="center">
+  <kbd>Page Up</kbd> brings back what you typed before.
+</p>
 
-_Note: When the **Fade** setting is enabled the peek overlay will reappear when a new message is received in the chat_
+<br>
 
----
+<p align="center">
+  <img src="docs/images/filters.jpg" alt="See only what matters: show or hide any channel" width="100%">
+</p>
 
-[Chat Commands](https://github.com/user-attachments/assets/d59f1c79-1163-4835-bd35-e24d4a5a8abe)
+<p align="center">
+  Right-click a spam message and choose <b>Mark spam</b> to hide it for good.
+</p>
 
-_Note: /pm chats can be closed using **Escape** key or submitting an empty message_
+<br>
 
----
+<p align="center">
+  <img src="docs/images/tabs.jpg" alt="Tabs, your way: choose how unread messages and the close button look" width="100%">
+</p>
 
-[Message History](https://github.com/user-attachments/assets/0778a52d-2320-4b29-b17a-8c934b99cfe4)
+<p align="center">
+  Drag tabs into any order. Right-click one to mute it.
+</p>
 
-_Note: Previous / next keybinds can be configured in the settings_
+<br>
 
----
+<p align="center">
+  <img src="docs/images/features.jpg" alt="Everything in one chat: unread badges, channel tabs, private chats, message times, channel colors, commands, filters, a session timer and drag to resize" width="100%">
+</p>
 
-[Menu Entries.webm](https://github.com/user-attachments/assets/49da2342-94ff-43c2-883d-1c9dbfa5d0ee)
+<br>
 
-_Note: Private chats can be closed using **Escape** key or submitting an empty message_
+## Get started
 
----
+1. In RuneLite, open the **Plugin Hub**, search for **Modern Chat** and click **Install**.
+2. The chat starts hidden. Press <kbd>Enter</kbd> to open it.
+3. Open **Modern Chat** in the RuneLite sidebar to pick a design.
+
+**Move the camera with WASD?** Turn off RuneLite's Key Remapping plugin. Modern Chat does the same job and keeps your keys.
+
+**Want to copy and paste?** You can copy from the chat, but [Jagex doesn't allow pasting into it](https://github.com/runelite/plugin-hub/pull/8828#issuecomment-3200730451), so we can't add that.
+
+**Found a problem or have an idea?** [Tell us here](https://github.com/BenDol/Modern-Chat/issues).
 
 ## Credits
 

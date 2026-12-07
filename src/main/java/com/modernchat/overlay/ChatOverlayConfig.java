@@ -3,6 +3,10 @@ package com.modernchat.overlay;
 import com.modernchat.common.ChatMode;
 import com.modernchat.common.FontStyle;
 import com.modernchat.common.InputColorMode;
+import com.modernchat.common.TabCloseButtonPosition;
+import com.modernchat.common.TabCloseButtonVisibility;
+import com.modernchat.common.TabNotificationPosition;
+import com.modernchat.common.TabNotificationStyle;
 import com.modernchat.draw.Padding;
 
 import javax.annotation.Nullable;
@@ -89,6 +93,16 @@ public interface ChatOverlayConfig
     Color getTabCloseButtonColor();
 
     Color getTabCloseButtonTextColor();
+
+    TabNotificationStyle getTabNotificationStyle();
+
+    TabNotificationPosition getTabNotificationPosition();
+
+    TabCloseButtonPosition getTabCloseButtonPosition();
+
+    TabCloseButtonVisibility getTabCloseButtonVisibility();
+
+    int getTabCloseButtonSize();
 
     ChatMode getDefaultChatMode();
 
@@ -356,6 +370,31 @@ public interface ChatOverlayConfig
         @Override
         public Color getTabCloseButtonTextColor() {
             return Color.WHITE;
+        }
+
+        @Override
+        public TabNotificationStyle getTabNotificationStyle() {
+            return TabNotificationStyle.COUNT;
+        }
+
+        @Override
+        public TabNotificationPosition getTabNotificationPosition() {
+            return TabNotificationPosition.RIGHT;
+        }
+
+        @Override
+        public TabCloseButtonPosition getTabCloseButtonPosition() {
+            return TabCloseButtonPosition.RIGHT;
+        }
+
+        @Override
+        public TabCloseButtonVisibility getTabCloseButtonVisibility() {
+            return TabCloseButtonVisibility.ALWAYS;
+        }
+
+        @Override
+        public int getTabCloseButtonSize() {
+            return 13;
         }
 
         @Override

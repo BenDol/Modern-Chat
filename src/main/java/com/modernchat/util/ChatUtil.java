@@ -535,16 +535,14 @@ public class ChatUtil
 
     /**
      * Translate RuneLite-format color tags (<colNORMAL>, <colHIGHLIGHT>) - as emitted by
-     * ChatMessageBuilder and RuneLite's Chat Commands plugin - into concrete <col=RRGGBB>
-     * tags that the rich-text parser understands.
+     * ChatMessageBuilder and RuneLite's Chat Commands plugin - into tags that the rich-text
+     * parser understands: the line's own color, and a concrete <col=RRGGBB>.
      */
-    public static String translateRuneLiteColorTags(String s, Color normal, Color highlight) {
+    public static String translateRuneLiteColorTags(String s, Color highlight) {
         if (s == null || s.indexOf('<') < 0)
             return s;
 
-        String out = s;
-        if (normal != null)
-            out = out.replace("<col" + ChatColorType.NORMAL.name() + ">", ColorUtil.colorTag(normal));
+        String out = s.replace("<col" + ChatColorType.NORMAL.name() + ">", ColorUtil.CLOSING_COLOR_TAG);
         if (highlight != null)
             out = out.replace("<col" + ChatColorType.HIGHLIGHT.name() + ">", ColorUtil.colorTag(highlight));
         return out;

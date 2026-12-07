@@ -24,4 +24,10 @@ public class TextDecoration
     public boolean hasLines() {
         return underline != null || strikethrough != null;
     }
+
+    /** Lines drawn in the text's color follow it, see {@link TextSegment#recolored}. */
+    TextDecoration recolored(Color from, Color to) {
+        return withUnderline(underline == from ? to : underline)
+            .withStrikethrough(strikethrough == from ? to : strikethrough);
+    }
 }

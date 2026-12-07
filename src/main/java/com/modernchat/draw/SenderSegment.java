@@ -23,7 +23,7 @@ public class SenderSegment extends TextSegment
 
     /** Part of the name, still a name: wrapping and run merging keep it recolorable. */
     @Override
-    public SenderSegment withText(String t) {
-        return new SenderSegment(t, getColor(), getDecoration());
+    protected SenderSegment create(String t, Color c, TextDecoration d) {
+        return new SenderSegment(t, c, d);
     }
 }

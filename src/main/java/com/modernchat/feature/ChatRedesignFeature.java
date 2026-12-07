@@ -10,6 +10,10 @@ import com.modernchat.common.FontStyle;
 import com.modernchat.common.InputColorMode;
 import com.modernchat.common.MessageLine;
 import com.modernchat.common.NotificationService;
+import com.modernchat.common.TabCloseButtonPosition;
+import com.modernchat.common.TabCloseButtonVisibility;
+import com.modernchat.common.TabNotificationPosition;
+import com.modernchat.common.TabNotificationStyle;
 import com.modernchat.common.WidgetBucket;
 import com.modernchat.draw.Margin;
 import com.modernchat.draw.Padding;
@@ -115,6 +119,11 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
         Color featureRedesign_TabNotificationTextColor();
         Color featureRedesign_TabCloseButtonColor();
         Color featureRedesign_TabCloseButtonTextColor();
+        TabNotificationStyle featureRedesign_TabNotificationStyle();
+        TabNotificationPosition featureRedesign_TabNotificationPosition();
+        TabCloseButtonPosition featureRedesign_TabCloseButtonPosition();
+        TabCloseButtonVisibility featureRedesign_TabCloseButtonVisibility();
+        int featureRedesign_TabCloseButtonSize();
         Color featureRedesign_FilterButtonColor();
         Color featureRedesign_FilterPopupBackgroundColor();
         Color featureRedesign_FilterPopupBorderColor();
@@ -232,6 +241,11 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
             @Override public Color featureRedesign_TabNotificationTextColor() { return cfg.featureRedesign_TabNotificationTextColor(); }
             @Override public Color featureRedesign_TabCloseButtonColor() { return cfg.featureRedesign_TabCloseButtonColor(); }
             @Override public Color featureRedesign_TabCloseButtonTextColor() { return cfg.featureRedesign_TabCloseButtonTextColor(); }
+            @Override public TabNotificationStyle featureRedesign_TabNotificationStyle() { return cfg.featureRedesign_TabNotificationStyle(); }
+            @Override public TabNotificationPosition featureRedesign_TabNotificationPosition() { return cfg.featureRedesign_TabNotificationPosition(); }
+            @Override public TabCloseButtonPosition featureRedesign_TabCloseButtonPosition() { return cfg.featureRedesign_TabCloseButtonPosition(); }
+            @Override public TabCloseButtonVisibility featureRedesign_TabCloseButtonVisibility() { return cfg.featureRedesign_TabCloseButtonVisibility(); }
+            @Override public int featureRedesign_TabCloseButtonSize() { return cfg.featureRedesign_TabCloseButtonSize(); }
             @Override public Color featureRedesign_FilterButtonColor() { return cfg.featureRedesign_FilterButtonColor(); }
             @Override public Color featureRedesign_FilterPopupBackgroundColor() { return cfg.featureRedesign_FilterPopupBackgroundColor(); }
             @Override public Color featureRedesign_FilterPopupBorderColor() { return cfg.featureRedesign_FilterPopupBorderColor(); }
@@ -318,6 +332,11 @@ public class ChatRedesignFeature extends AbstractChatFeature<ChatRedesignFeature
             @Override public Color getTabNotificationTextColor() { return cfg.featureRedesign_TabNotificationTextColor(); }
             @Override public Color getTabCloseButtonColor() { return cfg.featureRedesign_TabCloseButtonColor(); }
             @Override public Color getTabCloseButtonTextColor() { return cfg.featureRedesign_TabCloseButtonTextColor(); }
+            @Override public TabNotificationStyle getTabNotificationStyle() { return cfg.featureRedesign_TabNotificationStyle(); }
+            @Override public TabNotificationPosition getTabNotificationPosition() { return cfg.featureRedesign_TabNotificationPosition(); }
+            @Override public TabCloseButtonPosition getTabCloseButtonPosition() { return cfg.featureRedesign_TabCloseButtonPosition(); }
+            @Override public TabCloseButtonVisibility getTabCloseButtonVisibility() { return cfg.featureRedesign_TabCloseButtonVisibility(); }
+            @Override public int getTabCloseButtonSize() { return cfg.featureRedesign_TabCloseButtonSize(); }
             @Override public Color getFilterButtonColor() { return cfg.featureRedesign_FilterButtonColor(); }
             @Override public Color getFilterPopupBackgroundColor() { return cfg.featureRedesign_FilterPopupBackgroundColor(); }
             @Override public Color getFilterPopupBorderColor() { return cfg.featureRedesign_FilterPopupBorderColor(); }

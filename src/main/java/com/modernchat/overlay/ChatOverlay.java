@@ -10,6 +10,8 @@ import com.modernchat.common.FontStyle;
 import com.modernchat.common.InputColorMode;
 import com.modernchat.common.MessageLine;
 import com.modernchat.common.NotificationService;
+import com.modernchat.common.TabCloseButtonVisibility;
+import com.modernchat.common.TabNotificationStyle;
 import com.modernchat.common.WidgetBucket;
 import com.modernchat.draw.ChannelFilterType;
 import com.modernchat.draw.Dropdown;
@@ -19,6 +21,7 @@ import com.modernchat.draw.RichLine;
 import com.modernchat.draw.RichTextParser;
 import com.modernchat.draw.RowHit;
 import com.modernchat.draw.Tab;
+import com.modernchat.draw.TabLayout;
 import com.modernchat.draw.TextSegment;
 import com.modernchat.event.ChatMenuOpenedEvent;
 import com.modernchat.event.ChatResizedEvent;
@@ -92,6 +95,7 @@ import javax.inject.Inject;
 import javax.inject.Provider;
 import javax.inject.Singleton;
 import java.awt.AlphaComposite;
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Composite;
 import java.awt.Dimension;
@@ -100,9 +104,13 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.Rectangle;
+import java.awt.RenderingHints;
 import java.awt.Shape;
+import java.awt.Stroke;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
+import java.awt.geom.Line2D;
+import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
@@ -114,6 +122,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -229,12 +238,23 @@ public class ChatOverlay extends OverlayPanel
     // Selection highlight color
     private static final Color INPUT_SELECTION_BG = new Color(0, 120, 215, 120);
 
-    // Badge tuning
-    private static final int BADGE_MIN_W = 15;
+    // Tab metrics
+    private static final int TAB_PAD_Y = 3;
+    private static final int TAB_GAP = 4;
+    private static final int TAB_ARC = 7;
+    private static final int TAB_ICON_GAP = 2;
+    private static final Color TAB_TEXT_SHADOW = new Color(0, 0, 0, 180);
+
+    // Unread badge tuning
     private static final int BADGE_MIN_H = 12;
-    private static final int BADGE_TEXT_PAD = 8;   // inside-pill left+right
-    private static final int BADGE_SHRINK_PX = 4;  // shrink when thin
-    private static final int BADGE_THIN_THRESHOLD = 120; // tab content width threshold
+    private static final int BADGE_TEXT_PAD = 7; // left and right together
+    private static final int BADGE_DOT_SIZE = 7;
+
+    // Close button tuning
+    private static final int CLOSE_HIT_PAD = 2; // clickable margin around the drawn button
+    private static final int CLOSE_HOVER_ALPHA = 60; // added to the button color under the mouse
+    private static final float CLOSE_ARM = 0.22f; // half the X, as a share of the button
+    private static final Stroke CLOSE_STROKE = new BasicStroke(1.3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
 
     @Getter private volatile boolean hidden = false;
     @Getter private volatile boolean legacyShowing = false;
@@ -264,7 +284,6 @@ public class ChatOverlay extends OverlayPanel
     private int dragStartIndex = -1;
     private int dragTargetIndex = -1;
     private int dragTabWidth = 0;
-    private int dragTabHeight = 0;
 
     private int tabsScrollPx = 0;
     private int tabsTotalWidth = 0;
@@ -531,7 +550,7 @@ public class ChatOverlay extends OverlayPanel
 
         // Let MessageContainer paint inside the message area
         Shape oldClip = g.getClip();
-        g.setClip(new Rectangle(vp.x, vp.y, vp.width, msgBottom - vp.y));
+        g.setClip(new Rectangle(vp.x, vp.y, vp.width, msgBottom - vp.y + 1)); // the border's last row
         messageContainer.render(g);
         g.setClip(oldClip);
 
@@ -580,8 +599,8 @@ public class ChatOverlay extends OverlayPanel
             font = fontService.getFont(fontStyle != null ? fontStyle : FontStyle.RUNE);
         }
         if (font == null) {
-            log.error("Font not found, using default Runescape font");
-            return FontManager.getRunescapeFont();
+            log.error("Font {} not found, using default Runescape font", fontStyle);
+            font = FontManager.getRunescapeFont();
         }
         return font;
     }
@@ -661,225 +680,77 @@ public class ChatOverlay extends OverlayPanel
     }
 
     private int drawTabBar(Graphics2D g, FontMetrics fm, int x, int y, int width) {
-        final int padX = 10;
-        final int padY = 3;
-        final int h = fm.getAscent() + fm.getDescent() + padY * 2; // compact
-        final int r = 7;
-
-        // Tab font & metrics
-        final Font tabFont = fm.getFont();
+        final int h = tabHeight(fm); // compact
 
         // Badge font/metrics
-        final float notifSize = Math.max(0f, (float) config.getTabBadgeFontSize());
-        final Font notifFont = notifSize > 0f ? tabFont.deriveFont(notifSize) : tabFont;
-        final FontMetrics nfm = g.getFontMetrics(notifFont);
+        final float badgeSize = Math.max(0f, (float) config.getTabBadgeFontSize());
+        final Font badgeFont = badgeSize > 0f ? fm.getFont().deriveFont(badgeSize) : fm.getFont();
+        final FontMetrics badgeFm = g.getFontMetrics(badgeFont);
 
-        final boolean showTabIcons = config.isShowTabIcons();
-
-        int total = 4; // initial left gap
+        // Measured once, so every tab is drawn exactly as wide as it was counted
+        final Map<Tab, TabLayout> layouts = new LinkedHashMap<>();
+        int total = TAB_GAP; // initial left gap
         for (Tab t : tabOrder) {
-            final String label = t.getTitle();
-            final int textW = fm.stringWidth(label);
-
-            int iconW = 0;
-            if (showTabIcons && t.getIconId() >= 0) {
-                Image icon = imageService.getModIcon(t.getIconId());
-                if (icon != null) iconW = icon.getWidth(null) + 2;
-            }
-
-            final int closeH = fm.getHeight() - 2;
-            final int closeW = t.isCloseable() ? closeH : 0;
-
-            int i = t.isCloseable() ? (6 + closeW) : 0;
-            final int wNoBadge = padX + iconW + textW + i + padX;
-
-            int badgeW = 0;
-            final boolean showBadge = t.getUnread() > 0 && config.isShowNotificationBadge();
-            if (showBadge) {
-                final String unreadStr = String.valueOf(t.getUnread());
-                final boolean thinTab = (wNoBadge <= BADGE_THIN_THRESHOLD);
-                badgeW = computeBadgeWidth(nfm, unreadStr, thinTab);
-            }
-
-            final int w = padX + iconW + textW + (badgeW > 0 ? (2 + badgeW) : 0) + i + padX;
-
-            total += w + 4; // + gap between tabs
+            final TabLayout layout = layoutTab(t, fm, badgeFm);
+            layouts.put(t, layout);
+            total += layout.getWidth() + TAB_GAP;
         }
         tabsTotalWidth = total;
         clampTabScroll(width);
 
-        // clip everything we draw for the tab bar
+        final java.awt.Point mouse = hoverPoint();
+        final Tab dragged = draggingTab ? dragTab : null; // changed by the mouse handlers on another thread
+
+        // clip everything we draw for the tab bar, with room above for corner badges
         Shape oldClip = g.getClip();
-        g.setClip(new Rectangle(x, y, width, h + 1));
+        g.setClip(new Rectangle(x, y - TabLayout.CORNER_OVERHANG, width, h + TabLayout.CORNER_OVERHANG + 1));
 
         // Bar background
         g.setColor(config.getTabBarBackgroundColor());
         g.fillRoundRect(x, y, width, h, 8, 8);
 
-        // Peek source indicator config (outside loop for efficiency)
-        final String peekSourceKey = mainConfig.featurePeek_SourceTabKey();
-        final Color peekIndicatorColor = mainConfig.featurePeek_SourceTabIndicatorColor();
-        final boolean showPeekIndicator = peekIndicatorColor.getAlpha() > 0;
-
-        int cx = x + 4 - tabsScrollPx;
+        int cx = x + TAB_GAP - tabsScrollPx;
         int filteredIdx = 0;
 
-        for (Tab t : tabOrder) {
-            final String label = t.getTitle();
-            final int textW = fm.stringWidth(label);
+        for (Map.Entry<Tab, TabLayout> entry : layouts.entrySet()) {
+            final Tab t = entry.getKey();
+            final TabLayout layout = entry.getValue();
+            final int w = layout.getWidth();
 
-            int iconW = 0;
-            Image tabIcon = null;
-            if (showTabIcons && t.getIconId() >= 0) {
-                tabIcon = imageService.getModIcon(t.getIconId());
-                if (tabIcon != null) iconW = tabIcon.getWidth(null) + 2;
+            if (dragged != null && t != dragged && filteredIdx == dragTargetIndex) {
+                cx += (dragTabWidth > 0 ? dragTabWidth : w) + TAB_GAP;
             }
 
-            final int closeH = fm.getHeight() - 2;
-            final int closeW = t.isCloseable() ? closeH : 0;
-
-            int i = t.isCloseable() ? (6 + closeW) : 0;
-            final int wNoBadge = padX + iconW + textW + i + padX;
-
-            int badgeW = 0;
-            final boolean showBadge = t.getUnread() > 0 && config.isShowNotificationBadge();
-            final String unreadStr = String.valueOf(t.getUnread());
-            if (showBadge) {
-                final boolean thinTab = (wNoBadge <= BADGE_THIN_THRESHOLD);
-                badgeW = computeBadgeWidth(nfm, unreadStr, thinTab);
-            }
-
-            final int w = padX + iconW + textW + (badgeW > 0 ? (2 + badgeW) : 0)
-                + i + padX;
-
-            if (draggingTab && dragTab != null && t != dragTab && filteredIdx == dragTargetIndex) {
-                cx += (dragTabWidth > 0 ? dragTabWidth : w) + 4;
-            }
-
-            if (draggingTab && t == dragTab) {
+            if (t == dragged) {
                 // we'll draw the dragged one after the loop
                 filteredIdx++;
                 continue;
             }
 
-            // Layout & draw tab
             t.getBounds().setBounds(cx, y, w, h);
-            final boolean selected = isTabSelected(t);
-            final Rectangle bounds = t.getBounds();
+            drawTab(g, t, layout, fm, cx, y, mouse);
+            updateCloseBounds(t, layout);
 
-            // Background + border
-            g.setColor(selected ? config.getTabSelectedColor() : config.getTabColor());
-            g.fillRoundRect(bounds.x, bounds.y, bounds.width, bounds.height, r, r);
-            g.setColor(selected ? config.getTabBorderSelectedColor() : config.getTabBorderColor());
-            g.drawRoundRect(bounds.x, bounds.y, bounds.width, bounds.height, r, r);
-
-            // Peek source indicator border
-            if (showPeekIndicator && t.getKey().equals(peekSourceKey)) {
-                g.setColor(peekIndicatorColor);
-                g.drawRoundRect(bounds.x + 1, bounds.y + 1, bounds.width - 2, bounds.height - 2, r - 1, r - 1);
-            }
-
-            // Icon (before label text)
-            g.setFont(tabFont);
-            final int textBase = y + padY + fm.getAscent();
-            int tx = bounds.x + padX;
-            if (tabIcon != null) {
-                int iconH = tabIcon.getHeight(null);
-                int iconY = y + (h - iconH) / 2;
-                g.drawImage(tabIcon, tx, iconY, null);
-                tx += iconW;
-            }
-
-            // Label (with subtle shadow)
-            Color labelColor = config.getTabTextColor();
-            if (!selected && t.getUnread() > 0) {
-                long now = System.currentTimeMillis();
-                int offset = (t.getKey().hashCode() & 0x7fffffff) % UNREAD_FLASH_PERIOD_MS;
-                float phase = flashPhase(now, UNREAD_FLASH_PERIOD_MS, offset);
-                labelColor = lerpColor(config.getTabUnreadPulseFromColor(), config.getTabUnreadPulseToColor(), phase);
-            }
-            TextDrawUtil.drawTextWithShadow(g, label, tx, textBase,
-                labelColor, new Color(0, 0, 0, 180), 1, 0);
-
-            int advanceX = tx + textW;
-
-            // Badge
-            if (badgeW > 0) {
-                final int bx = advanceX + 4;
-                final boolean thinTab = (wNoBadge <= BADGE_THIN_THRESHOLD);
-
-                final Font old = g.getFont();
-                g.setFont(notifFont);
-                int used = drawBadge(g, nfm, bx, textBase, unreadStr,
-                    config.getTabNotificationColor(),
-                    config.getTabNotificationTextColor(),
-                    thinTab);
-                g.setFont(old);
-
-                advanceX = bx + used;
-            }
-
-            // Close button
-            if (t.isCloseable()) {
-                final int closeX = advanceX + 6;
-                final int closeY = (y + (h - fm.getHeight()) / 2) + 1;
-
-                g.setColor(config.getTabCloseButtonColor());
-                g.fillRoundRect(closeX, closeY, closeH, closeH, closeH, closeH);
-                g.setColor(config.getTabCloseButtonTextColor());
-                final int xSize = 4;
-                g.drawLine(closeX + xSize - 1, closeY + xSize, closeX + closeH - xSize - 1, closeY + closeH - xSize);
-                g.drawLine(closeX + closeH - xSize - 1, closeY + xSize, closeX + xSize - 1, closeY + closeH - xSize);
-
-                t.setCloseBounds(new Rectangle(closeX, closeY, closeH, closeH));
-            }
-
-            cx = bounds.x + bounds.width + 4;
+            cx += w + TAB_GAP;
             filteredIdx++;
         }
 
+        // Badges go on last: a corner badge reaches over the tab beside it
+        layouts.forEach((t, layout) -> {
+            if (t != dragged)
+                drawTabBadge(g, t, layout, badgeFont, t.getBounds().x, y, mouse);
+        });
+
         // Draw the dragged tab on top (also clipped)
-        if (draggingTab && dragTab != null) {
-            int w = (dragTabWidth > 0 ? dragTabWidth : dragTab.getBounds().width);
-            int hTab = (dragTabHeight > 0 ? dragTabHeight : h);
+        final TabLayout dragLayout = dragged != null ? layouts.get(dragged) : null;
+        if (dragLayout != null) {
+            int w = dragLayout.getWidth();
+            int drawX = MathUtil.clamp(dragVisualX, x + 2, Math.max(x + 2, x + width - w - 2));
 
-            int minX = x + 2;
-            int maxX = x + width - w - 2;
-            int drawX = MathUtil.clamp(dragVisualX, minX, maxX);
-
-            // background + border
             g.setColor(new Color(0, 0, 0, 120));
-            g.fillRoundRect(drawX + 2, y + 2, w, hTab, r, r);
-
-            final boolean selected = isTabSelected(dragTab);
-            g.setColor(selected ? new Color(60, 60, 60, 240) : new Color(45, 45, 45, 220));
-            g.fillRoundRect(drawX, y, w, hTab, r, r);
-            g.setColor(new Color(255, 255, 255, selected ? 160 : 90));
-            g.drawRoundRect(drawX, y, w, hTab, r, r);
-
-            // label
-            final String label = dragTab.getTitle();
-            final int textW = fm.stringWidth(label);
-            final int tx = drawX + padX;
-            final int textBase = y + padY + fm.getAscent();
-            g.setFont(tabFont);
-            TextDrawUtil.drawTextWithShadow(g, label, tx, textBase,
-                Color.WHITE, new Color(0, 0, 0, 200), 1, 0);
-
-            // badge for dragged tab
-            if (dragTab.getUnread() > 0) {
-                final String unreadStrDrag = String.valueOf(dragTab.getUnread());
-                final int bx = tx + textW + 4;
-                final boolean thinTab = (w <= BADGE_THIN_THRESHOLD);
-
-                final Font old = g.getFont();
-                g.setFont(notifFont);
-                drawBadge(g, nfm, bx, textBase, unreadStrDrag,
-                    new Color(200, 60, 60, 230),
-                    Color.WHITE,
-                    thinTab);
-                g.setFont(old);
-            }
+            g.fillRoundRect(drawX + 2, y + 2, w, h, TAB_ARC, TAB_ARC);
+            drawTab(g, dragged, dragLayout, fm, drawX, y, null);
+            drawTabBadge(g, dragged, dragLayout, badgeFont, drawX, y, null);
         }
 
         // restore clip
@@ -889,6 +760,162 @@ public class ChatOverlay extends OverlayPanel
         return h;
     }
 
+    private static int tabHeight(FontMetrics fm) {
+        return fm.getAscent() + fm.getDescent() + TAB_PAD_Y * 2;
+    }
+
+    private TabLayout layoutTab(Tab t, FontMetrics fm, FontMetrics badgeFm) {
+        final int h = tabHeight(fm);
+        final Image icon = tabIcon(t);
+
+        int badgeW = 0;
+        int badgeH = 0;
+        if (t.getUnread() > 0 && config.isShowNotificationBadge()) {
+            if (config.getTabNotificationStyle() == TabNotificationStyle.DOT) {
+                badgeW = badgeH = BADGE_DOT_SIZE;
+            } else {
+                badgeH = Math.max(BADGE_MIN_H, badgeFm.getAscent() + badgeFm.getDescent() - 2);
+                // keep the pill at least as wide as tall
+                badgeW = Math.max(badgeH, badgeFm.stringWidth(String.valueOf(t.getUnread())) + BADGE_TEXT_PAD);
+            }
+        }
+
+        return TabLayout.builder()
+            .height(h)
+            .iconWidth(icon != null ? icon.getWidth(null) + TAB_ICON_GAP : 0)
+            .labelWidth(fm.stringWidth(t.getTitle()))
+            .badgeWidth(badgeW)
+            .badgeHeight(badgeH)
+            .badgePosition(config.getTabNotificationPosition())
+            .closeSize(t.isCloseable() ? MathUtil.clamp(config.getTabCloseButtonSize(), 1, h) : 0)
+            .closePosition(config.getTabCloseButtonPosition())
+            .closeOnHover(config.getTabCloseButtonVisibility() == TabCloseButtonVisibility.ON_HOVER)
+            .build();
+    }
+
+    private @Nullable Image tabIcon(Tab t) {
+        return config.isShowTabIcons() && t.getIconId() >= 0 ? imageService.getModIcon(t.getIconId()) : null;
+    }
+
+    /** Where the mouse hovers the chat, or null when it is elsewhere or over an interface covering the chat. */
+    private @Nullable java.awt.Point hoverPoint() {
+        final Point p = client.getMouseCanvasPosition();
+        if (p == null)
+            return null;
+
+        final java.awt.Point point = new java.awt.Point(p.getX(), p.getY());
+        return isPointOccluded(point) ? null : point;
+    }
+
+    /** Everything on a tab but its badge, which {@link #drawTabBadge} adds. */
+    private void drawTab(Graphics2D g, Tab t, TabLayout layout, FontMetrics fm, int x, int y,
+                         @Nullable java.awt.Point mouse) {
+        final int w = layout.getWidth();
+        final int h = tabHeight(fm);
+        final boolean selected = isTabSelected(t);
+
+        // Background + border
+        g.setColor(selected ? config.getTabSelectedColor() : config.getTabColor());
+        g.fillRoundRect(x, y, w, h, TAB_ARC, TAB_ARC);
+        g.setColor(selected ? config.getTabBorderSelectedColor() : config.getTabBorderColor());
+        g.drawRoundRect(x, y, w, h, TAB_ARC, TAB_ARC);
+
+        // Peek source indicator border
+        final Color peekIndicatorColor = mainConfig.featurePeek_SourceTabIndicatorColor();
+        if (peekIndicatorColor.getAlpha() > 0 && t.getKey().equals(mainConfig.featurePeek_SourceTabKey())) {
+            g.setColor(peekIndicatorColor);
+            g.drawRoundRect(x + 1, y + 1, w - 2, h - 2, TAB_ARC - 1, TAB_ARC - 1);
+        }
+
+        // Icon (before label text)
+        final Image icon = tabIcon(t);
+        if (icon != null)
+            g.drawImage(icon, x + layout.getIconX(), y + (h - icon.getHeight(null)) / 2, null);
+
+        // Label (with subtle shadow)
+        Color labelColor = config.getTabTextColor();
+        if (!selected && t.getUnread() > 0) {
+            long now = System.currentTimeMillis();
+            int offset = (t.getKey().hashCode() & 0x7fffffff) % UNREAD_FLASH_PERIOD_MS;
+            float phase = flashPhase(now, UNREAD_FLASH_PERIOD_MS, offset);
+            labelColor = lerpColor(config.getTabUnreadPulseFromColor(), config.getTabUnreadPulseToColor(), phase);
+        }
+        g.setFont(fm.getFont());
+        TextDrawUtil.drawTextWithShadow(g, t.getTitle(), x + layout.getLabelX(), y + TAB_PAD_Y + fm.getAscent(),
+            labelColor, TAB_TEXT_SHADOW, 1, 0);
+
+        final Rectangle close = layout.getClose();
+        if (close != null && isCloseButtonShown(t, mouse)) {
+            final Rectangle button = new Rectangle(x + close.x, y + close.y, close.width, close.height);
+            drawCloseButton(g, button, mouse != null && t.getCloseBounds().contains(mouse));
+        }
+    }
+
+    private boolean isCloseButtonShown(Tab t, @Nullable java.awt.Point mouse) {
+        return config.getTabCloseButtonVisibility() != TabCloseButtonVisibility.ON_HOVER
+            || mouse != null && tabsBarBounds.contains(mouse) && t.getBounds().contains(mouse);
+    }
+
+    private void drawCloseButton(Graphics2D g, Rectangle b, boolean hovered) {
+        final Color color = config.getTabCloseButtonColor();
+        g.setColor(hovered
+            ? new Color(color.getRed(), color.getGreen(), color.getBlue(), Math.min(255, color.getAlpha() + CLOSE_HOVER_ALPHA))
+            : color);
+        g.fillOval(b.x, b.y, b.width, b.height);
+
+        // Pure strokes are not snapped to the pixel grid, which would pull the X off center
+        final Stroke oldStroke = g.getStroke();
+        final Object oldControl = g.getRenderingHint(RenderingHints.KEY_STROKE_CONTROL);
+        g.setStroke(CLOSE_STROKE);
+        g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+
+        final double cx = b.getCenterX();
+        final double cy = b.getCenterY();
+        final double arm = b.width * CLOSE_ARM;
+        g.setColor(config.getTabCloseButtonTextColor());
+        g.draw(new Line2D.Double(cx - arm, cy - arm, cx + arm, cy + arm));
+        g.draw(new Line2D.Double(cx - arm, cy + arm, cx + arm, cy - arm));
+
+        g.setStroke(oldStroke);
+        g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL,
+            oldControl != null ? oldControl : RenderingHints.VALUE_STROKE_DEFAULT);
+    }
+
+    /** The clickable area: a little larger than the button, but never past its tab. */
+    private void updateCloseBounds(Tab t, TabLayout layout) {
+        final Rectangle close = layout.getClose();
+        if (close == null)
+            return;
+
+        final Rectangle area = new Rectangle(close);
+        area.translate(t.getBounds().x, t.getBounds().y);
+        area.grow(CLOSE_HIT_PAD, CLOSE_HIT_PAD);
+        t.setCloseBounds(area.intersection(t.getBounds()));
+    }
+
+    private void drawTabBadge(Graphics2D g, Tab t, TabLayout layout, Font font, int tabX, int tabY,
+                              @Nullable java.awt.Point mouse) {
+        final Rectangle badge = layout.getBadge();
+        if (badge == null || layout.isShared() && isCloseButtonShown(t, mouse))
+            return;
+
+        final int x = tabX + badge.x;
+        final int y = tabY + badge.y;
+        g.setColor(config.getTabNotificationColor());
+        g.fillRoundRect(x, y, badge.width, badge.height, badge.height, badge.height);
+
+        if (config.getTabNotificationStyle() == TabNotificationStyle.DOT)
+            return;
+
+        // Centered by the digits themselves: font metrics leave room for tails digits don't have
+        final String text = String.valueOf(t.getUnread());
+        final Rectangle2D ink = font.createGlyphVector(g.getFontRenderContext(), text).getVisualBounds();
+        g.setFont(font);
+        g.setColor(config.getTabNotificationTextColor());
+        g.drawString(text,
+            (int) Math.round(x + badge.width / 2.0 - ink.getCenterX()),
+            (int) Math.round(y + badge.height / 2.0 - ink.getCenterY()));
+    }
 
     @SuppressWarnings({"SameParameterValue", "UnnecessaryLocalVariable"})
     private void drawInputBox(
@@ -982,10 +1009,12 @@ public class ChatOverlay extends OverlayPanel
 
         // caret layout + horizontal scroll
         int caretPx = fm.stringWidth(inputBuf.substring(0, Math.min(caret, inputBuf.length())));
-        int caretScreenX = inputInnerLeft + prefixW + caretPx - inputScrollPx;
-
         int leftLimit = inputInnerLeft + prefixW;
         int rightLimit = inputInnerRight;
+        // Back to the start of the text once there is room for it, such as in a wider chat
+        inputScrollPx = Math.min(inputScrollPx, Math.max(0, fm.stringWidth(inputBuf.toString()) - (rightLimit - leftLimit)));
+
+        int caretScreenX = leftLimit + caretPx - inputScrollPx;
         if (caretScreenX > rightLimit) {
             inputScrollPx += (caretScreenX - rightLimit);
             caretScreenX = rightLimit;
@@ -1110,7 +1139,7 @@ public class ChatOverlay extends OverlayPanel
         for (int y = 0; y < src.getHeight(); y++) {
             for (int x = 0; x < src.getWidth(); x++) {
                 int pixel = src.getRGB(x, y);
-                int alpha = (pixel >> 24) & 0xFF;
+                int alpha = ((pixel >> 24) & 0xFF) * tint.getAlpha() / 255;
                 if (alpha > 0) {
                     result.setRGB(x, y, (alpha << 24) | (tint.getRed() << 16) | (tint.getGreen() << 8) | tint.getBlue());
                 }
@@ -1143,36 +1172,6 @@ public class ChatOverlay extends OverlayPanel
         for (ChannelFilterType type : ChannelFilterType.values()) {
             filterDropdown.getItems().add(new DropdownItem<>(type, type.getDisplayName(), channelFilterState.isEnabled(type)));
         }
-    }
-
-    private int drawBadge(Graphics2D g, FontMetrics fm, int bx, int textBase,
-                          String text, Color bg, Color fg, boolean thinTab)
-    {
-        int bH = badgeHeight(fm);
-        int bW = computeBadgeWidth(fm, text, thinTab);
-
-        textBase -= 1;
-        int labelTop = textBase - fm.getAscent();
-        int labelHeight = fm.getAscent() + fm.getDescent();
-        int by = labelTop + (labelHeight - bH) / 2;
-
-        g.setColor(bg);
-        g.fillRoundRect(bx, by, bW, bH, bH, bH);
-        g.setColor(fg);
-        int nx = bx + (bW - fm.stringWidth(text)) / 2;
-        g.drawString(text, nx, textBase);
-
-        return bW;
-    }
-
-    private int badgeHeight(FontMetrics fm) {
-        return Math.max(BADGE_MIN_H, fm.getAscent() + fm.getDescent() - 2);
-    }
-
-    private int computeBadgeWidth(FontMetrics fm, String text, boolean thinTab) {
-        int base = Math.max(BADGE_MIN_W, fm.stringWidth(text) + BADGE_TEXT_PAD);
-        int shrunk = thinTab ? base - BADGE_SHRINK_PX : base;
-        return Math.max(badgeHeight(fm), shrunk); // keep pill at least as wide as tall
     }
 
     private @Nullable String selectPrivateContainer(String targetName) {
@@ -1598,7 +1597,7 @@ public class ChatOverlay extends OverlayPanel
         if (mode != InputColorMode.PREFIX && mode != InputColorMode.BOTH)
             return config.getInputPrefixColor();
 
-        Color prefixColor = messageContainer != null ? messageContainer.getTextColor() : null;
+        Color prefixColor = getInputChannelColor();
         return prefixColor != null ? prefixColor : config.getInputPrefixColor();
     }
 
@@ -1608,9 +1607,14 @@ public class ChatOverlay extends OverlayPanel
             return config.getInputTextColor();
 
         // Same indicator as the prefix: the active tab's channel (the game routes channel prefixes)
-        final MessageContainer container = messageContainer;
-        Color textColor = container != null ? container.getTextColor() : null;
+        Color textColor = getInputChannelColor();
         return textColor != null ? textColor : config.getInputTextColor();
+    }
+
+    /** The active tab's chat color. The clan tabs share a container, so it can't tell them apart. */
+    private @Nullable Color getInputChannelColor() {
+        final MessageContainer container = messageContainer;
+        return container != null ? container.getColor(getCurrentMode()) : null;
     }
 
     public boolean isTabSelected(Tab t) {
@@ -3315,7 +3319,6 @@ public class ChatOverlay extends OverlayPanel
                         dragStartIndex = tabOrder.indexOf(t);
                         dragTargetIndex = dragStartIndex; // initial predicted drop index
                         dragTabWidth = b.width;
-                        dragTabHeight = b.height;
 
                         e.consume();
                         return true;

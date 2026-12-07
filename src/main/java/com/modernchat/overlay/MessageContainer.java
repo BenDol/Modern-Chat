@@ -139,9 +139,10 @@ public class MessageContainer extends Overlay
     // Viewport and scrolling
     @Getter protected volatile Rectangle lastViewport = null;
     protected final Rectangle msgViewport = new Rectangle();
-    @Getter @Setter protected int scrollOffsetPx = 0;
+    // Also set by the mouse, on the AWT thread
+    @Getter @Setter protected volatile int scrollOffsetPx = 0;
     protected int contentHeightPx = 0;
-    @Getter @Setter protected boolean userScrolled = false;
+    @Getter @Setter protected volatile boolean userScrolled = false;
     @Getter protected int lastLineHeight = 16;
     // Underline and strikethrough placement for the current font, re-measured when it changes
     private TextLineMetrics textLineMetrics = null;
@@ -156,6 +157,8 @@ public class MessageContainer extends Overlay
     // Parallel to flattenedRows: true for the first row of every message after the first,
     // where the message spacing gap goes. Reused so steady-state frames allocate nothing.
     private boolean[] rowStartsMessage = new boolean[64];
+    // The chat colors the lines have
+    private final Color[] lineColors = new Color[8];
     // Last bounds calculateViewPort was given, before its margin is applied
     private Rectangle lastRawBounds = null;
 
@@ -314,6 +317,10 @@ public class MessageContainer extends Overlay
                 dirty();
             }
 
+            // Messages already in the chat follow the settings too, such as when choosing a design
+            if (updateLineColors())
+                lines.forEach(this::recolor);
+
             float newestLineAlpha = 0f;
 
             // Visibility filters hoisted out of the per-line loop; each is a config lookup
@@ -388,19 +395,15 @@ public class MessageContainer extends Overlay
             // Measure content height and auto-stick to bottom when needed
             contentHeightPx = all.size() * lineH + messageGaps * messageGap + 5;
 
-            if (scrollOffsetPx == SCROLL_TO_BOTTOM_SENTINEL || (!userScrolled && contentHeightPx <= msgViewport.height)) {
-                scrollOffsetPx = Math.max(0, contentHeightPx - msgViewport.height);
-            }
-            // Clamp scroll
-            scrollOffsetPx = MathUtil.clamp(scrollOffsetPx, 0, Math.max(0, contentHeightPx - msgViewport.height));
+            final int bottomPx = Math.max(0, contentHeightPx - msgViewport.height);
+            if (bottomPx == 0)
+                userScrolled = false; // it all fits now, so later messages stick to the bottom again
+            // Stays at the bottom when a resize or the settings change the height
+            scrollOffsetPx = userScrolled ? MathUtil.clamp(scrollOffsetPx, 0, bottomPx) : bottomPx;
 
             // Anchor short content to the bottom of the viewport when configured
             final int bottomAlignPx = config.isBottomAligned()
                 ? Math.max(0, msgViewport.height - contentHeightPx) : 0;
-
-            // Clip to message viewport and draw from top honoring scroll
-            Shape oldClip = g.getClip();
-            g.setClip(msgViewport);
 
             // Hoist override colors out of the per-segment loop; the config proxy is
             // otherwise hit once per segment per frame
@@ -412,6 +415,10 @@ public class MessageContainer extends Overlay
             final Color shadowColor = config.getShadowColor();
             final int textShadow = config.getTextShadow();
             final int textOutline = config.getTextOutline();
+
+            // Clip to message viewport (outlines reach past the text) and draw from top honoring scroll
+            Shape oldClip = g.getClip();
+            g.setClip(new Rectangle(msgViewport.x - textOutline, msgViewport.y, msgViewport.width + textOutline * 2, msgViewport.height));
 
             int y = msgViewport.y + bottomAlignPx - scrollOffsetPx + fm.getAscent();
             boolean relayout = false;
@@ -533,18 +540,16 @@ public class MessageContainer extends Overlay
     }
 
     private void drawScrollbar(Graphics2D g, Rectangle view, int sbW) {
-        if (!config.isDrawScrollbar()) {
-            return;
-        }
-
         // Track
         final int trackX = view.x + view.width + 7; // a bit inside the right border
         final int height = view.height - 1;
 
-        if (contentHeightPx <= height) {
-            // Nothing to scroll, clear thumb hitbox so dragging is disabled
+        if (!config.isDrawScrollbar() || contentHeightPx <= view.height) {
+            // No scrollbar, clear thumb hitbox so dragging is disabled
             thumb.setBounds(0, 0, 0, 0);
             trackTop = 0; trackHeight = 1; maxScroll = 0;
+            if (mouse != null)
+                mouse.updateScrollbar(0, 0, 0, 0, trackTop, trackHeight, maxScroll);
             return;
         }
 
@@ -552,11 +557,10 @@ public class MessageContainer extends Overlay
         g.fillRoundRect(trackX, view.y, sbW, height, sbW, sbW);
 
         // Thumb
-        int thumbH = Math.max(MIN_THUMB_H, (int) (height * (height / (double) contentHeightPx)));
+        int thumbH = Math.min(height, Math.max(MIN_THUMB_H, (int) (height * (view.height / (double) contentHeightPx))));
         int maxThumbTravel = height - thumbH;
-        int maxScrollLocal = contentHeightPx - height;
-        int thumbY = view.y + (maxScrollLocal == 0 ? 0 :
-            (int) Math.round(maxThumbTravel * (scrollOffsetPx / (double) maxScrollLocal)));
+        int maxScrollLocal = contentHeightPx - view.height;
+        int thumbY = view.y + (int) Math.round(maxThumbTravel * (scrollOffsetPx / (double) maxScrollLocal));
 
         g.setColor(config.getScrollbarThumbColor());
         g.fillRoundRect(trackX, thumbY, sbW, thumbH, sbW, sbW);
@@ -564,7 +568,7 @@ public class MessageContainer extends Overlay
         // Update drag geometry for mouse handler
         thumb.setBounds(trackX, thumbY, sbW, thumbH);
         trackTop = view.y;
-        trackHeight = view.height;
+        trackHeight = height;
         maxScroll = maxScrollLocal;
 
         mouse.updateScrollbar(thumb.x, thumb.y, thumb.width, thumb.height, trackTop, trackHeight, maxScroll);
@@ -579,8 +583,8 @@ public class MessageContainer extends Overlay
             lineFont = fontService.getFont(lineFontStyle != null ? lineFontStyle : FontStyle.RUNE);
         }
         if (lineFont == null) {
-            log.error("Line font not found, using default Runescape font");
-            return FontManager.getRunescapeFont();
+            log.error("Font {} not found, using default Runescape font", lineFontStyle);
+            lineFont = FontManager.getRunescapeFont();
         }
         return lineFont;
     }
@@ -600,11 +604,13 @@ public class MessageContainer extends Overlay
         lastViewport = r;
 
         Margin margin = config.getMargin();
-        int width = r.width - margin.getRight();
-        int height = r.height - margin.getBottom();
         Point offset = config.getOffset();
 
-        return new Rectangle(r.x + offset.getX(), r.y + offset.getY(), width, height);
+        return new Rectangle(
+            r.x + margin.getLeft() + offset.getX(),
+            r.y + margin.getTop() + offset.getY(),
+            r.width - margin.getWidth(),
+            r.height - margin.getHeight());
     }
 
     public void clearMessages() {
@@ -629,7 +635,39 @@ public class MessageContainer extends Overlay
         return canShowDecider.apply(this);
     }
 
-    private @Nullable Color getColor(ChatMode mode) {
+    /** Remembers the current chat colors, and whether any is new. */
+    private boolean updateLineColors() {
+        return updateLineColor(0, config.getPublicColor())
+            | updateLineColor(1, config.getFriendColor())
+            | updateLineColor(2, config.getClanColor())
+            | updateLineColor(3, config.getClanGuestColor())
+            | updateLineColor(4, config.getPrivateColor())
+            | updateLineColor(5, config.getTradeColor())
+            | updateLineColor(6, config.getWelcomeColor())
+            | updateLineColor(7, config.getSystemColor());
+    }
+
+    private boolean updateLineColor(int index, Color color) {
+        if (Objects.equals(color, lineColors[index]))
+            return false;
+
+        lineColors[index] = color;
+        return true;
+    }
+
+    private void recolor(RichLine rl) {
+        final Color from = rl.getBaseColor();
+        final Color to = getColor(rl.getType());
+        if (from == null || from.equals(to))
+            return;
+
+        rl.getSegs().replaceAll(seg -> seg.recolored(from, to));
+        rl.setBaseColor(to);
+        rl.resetCache();
+    }
+
+    /** The chat color of a channel. */
+    public @Nullable Color getColor(ChatMode mode) {
         Color c = null;
         switch (mode) {
             case PUBLIC:
@@ -656,6 +694,7 @@ public class MessageContainer extends Overlay
         Color c;
         switch (type) {
             case PUBLICCHAT:
+            case MODCHAT:
                 c = config.getPublicColor();
                 break;
             case FRIENDSCHATNOTIFICATION:
@@ -663,6 +702,7 @@ public class MessageContainer extends Overlay
                 c = config.getFriendColor();
                 break;
             case CLAN_CHAT:
+            case CLAN_GIM_CHAT:
                 c = config.getClanColor();
                 break;
             case CLAN_GUEST_CHAT:
@@ -670,8 +710,13 @@ public class MessageContainer extends Overlay
                 break;
             case PRIVATECHATOUT:
             case PRIVATECHAT:
+            case MODPRIVATECHAT:
             case FRIENDNOTIFICATION:
                 c = config.getPrivateColor();
+                break;
+            case TRADEREQ:
+            case TRADE_SENT:
+                c = config.getTradeColor();
                 break;
             case WELCOME:
                 c = config.getWelcomeColor();
@@ -752,11 +797,11 @@ public class MessageContainer extends Overlay
             if (forceColor != null) {
                 log.debug("Applying force recolor to {} message (peekOverlay={})", type, isPeekOverlay);
                 // Apply ForceRecolor only to message body, sender gets base color
-                messageToRender = applyForceRecolorToBody(s, sender, baseColor, forceColor);
+                messageToRender = applyForceRecolorToBody(s, sender, forceColor);
             }
         }
 
-        RichLine rl = parseRich(messageToRender, baseColor == null ? Color.WHITE : baseColor, type, timestamp, prefix, sender);
+        RichLine rl = parseRich(messageToRender, baseColor, type, timestamp, prefix, sender);
         rl.setType(type);
         rl.setSender(sender);
         rl.setReceiver(receiver);
@@ -881,7 +926,7 @@ public class MessageContainer extends Overlay
 
         // Same composition as capture (ChatUtil.createMessageLine): the game's split, markup and
         // macros, plus the RuneLite-format color tags edits such as Chat Commands' carry
-        String translated = ChatUtil.translateRuneLiteColorTags(body, baseColor, highlight);
+        String translated = ChatUtil.translateRuneLiteColorTags(body, highlight);
         String rendered = ChatUtil.composeLineText(rl.getSenderPrefix(), translated, type, client,
             localPlayerName());
 
@@ -898,7 +943,7 @@ public class MessageContainer extends Overlay
         if (forceRecolorService != null) {
             Color forceColor = forceRecolorService.getRecolorForMessage(rendered, type, isTransparentBackdrop());
             if (forceColor != null) {
-                messageToRender = applyForceRecolorToBody(rendered, rl.getSender(), baseColor, forceColor);
+                messageToRender = applyForceRecolorToBody(rendered, rl.getSender(), forceColor);
             }
         }
 
@@ -916,6 +961,7 @@ public class MessageContainer extends Overlay
         RichLine parsed = parseRich(messageToRender, baseColor, type, rl.getTimestamp(), prefix, rl.getSender());
         rl.getSegs().clear();
         rl.getSegs().addAll(parsed.getSegs());
+        rl.setBaseColor(baseColor);
         rl.setNodeValueSnapshot(effectiveText);
         rl.resetCache();
     }
@@ -936,10 +982,10 @@ public class MessageContainer extends Overlay
     }
 
     /**
-     * Applies ForceRecolor color to the message body and base color to the sender name.
+     * Applies ForceRecolor color to the message body. The sender name keeps the line's color.
      * The message format is typically: "SenderName: message body" or just "message body"
      */
-    private String applyForceRecolorToBody(String message, String sender, Color baseColor, Color forceColor) {
+    private String applyForceRecolorToBody(String message, String sender, Color forceColor) {
         if (message == null || message.isEmpty() || forceColor == null) {
             return message;
         }
@@ -960,13 +1006,7 @@ public class MessageContainer extends Overlay
             String senderPart = message.substring(0, separatorIdx + 2); // Include ": "
             String bodyPart = message.substring(separatorIdx + 2);
 
-            // Apply base color to sender, ForceRecolor to body
-            String baseHex = baseColor != null
-                ? String.format("%06X", baseColor.getRGB() & 0xFFFFFF)
-                : "FFFFFF";
-            String baseTag = "<col=" + baseHex + ">";
-
-            return baseTag + senderPart + endTag + forceTag + stripBodyColorTags(bodyPart) + endTag;
+            return senderPart + forceTag + stripBodyColorTags(bodyPart) + endTag;
         }
 
         // Sender present but no ": " separator (e.g. DIALOG messages where the sender's
@@ -993,30 +1033,20 @@ public class MessageContainer extends Overlay
 
     private RichLine parseRich(String s, Color base, ChatMessageType type, long timestamp, String prefix, String sender) {
         final long expiresAt = expiryOf(type, timestamp);
-        RichLine out = newRow(type, timestamp, expiresAt);
+        RichLine out = newRow(type, timestamp, expiresAt, base);
         if (s == null) return out;
 
-        // Timestamp color: use configured color if not transparent, else use line color
-        Color timestampColor = config.getTimestampColor();
-        out.getSegs().add(new TimestampSegment("[" + FormatUtil.toHmTime(timestamp) + "] ",
-            timestampColor.getAlpha() > 0 ? timestampColor : base));
-
-        // Prefix color: use configured color if not transparent, else use line color
-        Color prefixColor = config.getTypePrefixColor();
-        out.getSegs().add(new PrefixSegment(StringUtil.isNullOrEmpty(prefix)
-            ? ChatUtil.getPrefix(type)
-            : prefix, prefixColor.getAlpha() > 0 ? prefixColor : base));
+        // The time, type and name get their own colors when they are drawn, so those can change
+        out.getSegs().add(new TimestampSegment("[" + FormatUtil.toHmTime(timestamp) + "] ", base));
+        out.getSegs().add(new PrefixSegment(StringUtil.isNullOrEmpty(prefix) ? ChatUtil.getPrefix(type) : prefix, base));
 
         // Each <br> or <n> starts a row of its own
         List<List<TextSegment>> parsed = RichTextParser.parse(s, base);
-        // Skipped while the name color override is transparent (feature off): lines pushed then
-        // keep their base colors until re-pushed, which the config item description documents
-        if (!parsed.isEmpty() && config.getNameColor().getAlpha() > 0)
-            markSender(parsed.get(0), sender);
+        markSender(parsed.get(0), sender);
         for (int n = 0; n < parsed.size(); n++) {
             if (n > 0) {
                 pushRich(out);
-                out = newRow(type, timestamp, expiresAt);
+                out = newRow(type, timestamp, expiresAt, base);
                 out.setContinuesMessage(true);
             }
             out.getSegs().addAll(parsed.get(n));
@@ -1065,9 +1095,10 @@ public class MessageContainer extends Overlay
     }
 
     /** A row of a message; every row of it shares the type, time and expiry, so it filters and expires as one. */
-    private static RichLine newRow(ChatMessageType type, long timestamp, long expiresAt) {
+    private static RichLine newRow(ChatMessageType type, long timestamp, long expiresAt, Color base) {
         RichLine row = new RichLine();
         row.setType(type);
+        row.setBaseColor(base);
         row.setTimestamp(timestamp);
         row.setExpiresAt(expiresAt);
         return row;
@@ -1372,6 +1403,7 @@ public class MessageContainer extends Overlay
 
         RichLine copy = new RichLine();
         copy.setType(source.getType());
+        copy.setBaseColor(source.getBaseColor());
         copy.setTimestamp(source.getTimestamp());
         copy.setSender(source.getSender());
         copy.setReceiver(source.getReceiver());
@@ -1394,6 +1426,7 @@ public class MessageContainer extends Overlay
         for (TextSegment seg : source.getSegs())
             copy.getSegs().add(seg instanceof ImageSegment ? ((ImageSegment) seg).copy() : seg);
 
+        recolor(copy); // the peek overlay can use other chat colors
         pushRich(copy);
     }
 
@@ -1504,13 +1537,6 @@ public class MessageContainer extends Overlay
     public boolean hitAt(Point mouse) {
         final Rectangle viewport = lastViewport;
         return viewport != null && viewport.contains(new java.awt.Point(mouse.getX(), mouse.getY()));
-    }
-
-    public Color getTextColor() {
-        if (isPrivate())
-            return config.getPrivateColor();
-
-        return getColor(chatMode);
     }
 
     public int fadeDelaySeconds() {
@@ -1710,10 +1736,9 @@ public class MessageContainer extends Overlay
 
             // Apply and clamp
             offset = clamp(offset + deltaPx, 0, maxScrollLocal);
+            // Mark whether user is away from the bottom, before moving: render holds the offset there otherwise
+            userScrolled = offset < maxScrollLocal;
             scrollOffsetPx = offset;
-
-            // Mark whether user is away from the bottom
-            userScrolled = (maxScrollLocal - offset) > 2;
 
             e.consume();
             return e;
@@ -1753,8 +1778,9 @@ public class MessageContainer extends Overlay
             int newThumbY = clamp(drag.point(client, e).y - dragOffsetY, trackTop, trackTop + thumbTravel);
             double p = thumbTravel == 0 ? 0.0 : (newThumbY - trackTop) / (double) thumbTravel;
 
-            scrollOffsetPx = (int) Math.round(maxScroll * p);
-            userScrolled = scrollOffsetPx < maxScroll - 2;
+            int offset = (int) Math.round(maxScroll * p);
+            userScrolled = offset < maxScroll;
+            scrollOffsetPx = offset;
 
             e.consume();
             return e; // consume drag

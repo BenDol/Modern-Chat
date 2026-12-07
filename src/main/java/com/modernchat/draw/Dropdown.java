@@ -19,13 +19,13 @@ public class Dropdown<T> {
     public enum Position { ABOVE, BELOW }
     private Position position = Position.BELOW;
 
-    private static final int ITEM_HEIGHT = 24;
+    private static final int MIN_ITEM_HEIGHT = 24;
+    private static final int ITEM_TEXT_PADDING = 2; // above and below together
     private static final int PADDING = 4;
     private static final int CHECKBOX_SIZE = 12;
     private static final int CHECKBOX_PADDING = 4;
 
-    public void calculatePosition(int anchorY, int anchorHeight, int screenTop, int screenBottom) {
-        int dropdownHeight = items.size() * ITEM_HEIGHT + PADDING * 2;
+    private void calculatePosition(int dropdownHeight, int anchorY, int anchorHeight, int screenTop, int screenBottom) {
         int spaceBelow = screenBottom - (anchorY + anchorHeight);
         int spaceAbove = anchorY - screenTop;
 
@@ -44,9 +44,10 @@ public class Dropdown<T> {
             return;
         }
 
-        calculatePosition(anchorY, anchorHeight, screenTop, screenBottom);
+        int itemHeight = Math.max(MIN_ITEM_HEIGHT, fm.getAscent() + fm.getDescent() + ITEM_TEXT_PADDING);
+        int dropdownHeight = items.size() * itemHeight + PADDING * 2;
+        calculatePosition(dropdownHeight, anchorY, anchorHeight, screenTop, screenBottom);
 
-        int dropdownHeight = items.size() * ITEM_HEIGHT + PADDING * 2;
         int dropdownWidth = calculateWidth(fm) + PADDING * 2;
 
         int dropdownX = anchorX + anchorWidth - dropdownWidth;
@@ -71,11 +72,11 @@ public class Dropdown<T> {
         // Draw items
         int itemY = bounds.y + PADDING;
         for (DropdownItem<T> item : items) {
-            item.getBounds().setBounds(bounds.x + PADDING, itemY, bounds.width - PADDING * 2, ITEM_HEIGHT);
+            item.getBounds().setBounds(bounds.x + PADDING, itemY, bounds.width - PADDING * 2, itemHeight);
 
             // Checkbox background
             int checkboxX = item.getBounds().x + CHECKBOX_PADDING;
-            int checkboxY = itemY + (ITEM_HEIGHT - CHECKBOX_SIZE) / 2;
+            int checkboxY = itemY + (itemHeight - CHECKBOX_SIZE) / 2;
 
             g.setColor(checkboxColor);
             g.fillRoundRect(checkboxX, checkboxY, CHECKBOX_SIZE, CHECKBOX_SIZE, 3, 3);
@@ -95,10 +96,10 @@ public class Dropdown<T> {
             // Label
             g.setColor(textColor);
             int textX = checkboxX + CHECKBOX_SIZE + CHECKBOX_PADDING + 2;
-            int textY = itemY + (ITEM_HEIGHT + fm.getAscent() - fm.getDescent()) / 2;
+            int textY = itemY + (itemHeight + fm.getAscent() - fm.getDescent()) / 2;
             g.drawString(item.getLabel(), textX, textY);
 
-            itemY += ITEM_HEIGHT;
+            itemY += itemHeight;
         }
     }
 

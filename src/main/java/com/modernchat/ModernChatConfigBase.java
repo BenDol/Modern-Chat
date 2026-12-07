@@ -8,6 +8,10 @@ import com.modernchat.common.ChatMode;
 import com.modernchat.common.FontStyle;
 import com.modernchat.common.InputColorMode;
 import com.modernchat.common.Sfx;
+import com.modernchat.common.TabCloseButtonPosition;
+import com.modernchat.common.TabCloseButtonVisibility;
+import com.modernchat.common.TabNotificationPosition;
+import com.modernchat.common.TabNotificationStyle;
 import com.modernchat.feature.ChatRedesignFeature;
 import com.modernchat.feature.ExampleChatFeature;
 import com.modernchat.feature.MessageHistoryChatFeature;
@@ -109,6 +113,11 @@ public interface ModernChatConfigBase extends
         String featureRedesign_TabNotificationTextColor = "featureRedesign_TabNotificationTextColor";
         String featureRedesign_TabCloseButtonColor = "featureRedesign_TabCloseButtonColor";
         String featureRedesign_TabCloseButtonTextColor = "featureRedesign_TabCloseButtonTextColor";
+        String featureRedesign_TabNotificationStyle = "featureRedesign_TabNotificationStyle";
+        String featureRedesign_TabNotificationPosition = "featureRedesign_TabNotificationPosition";
+        String featureRedesign_TabCloseButtonPosition = "featureRedesign_TabCloseButtonPosition";
+        String featureRedesign_TabCloseButtonVisibility = "featureRedesign_TabCloseButtonVisibility";
+        String featureRedesign_TabCloseButtonSize = "featureRedesign_TabCloseButtonSize";
         String featureRedesign_FilterButtonColor = "featureRedesign_FilterButtonColor";
         String featureRedesign_FilterPopupBackgroundColor = "featureRedesign_FilterPopupBackgroundColor";
         String featureRedesign_FilterPopupBorderColor = "featureRedesign_FilterPopupBorderColor";
@@ -306,6 +315,11 @@ public interface ModernChatConfigBase extends
         FEATURE_REDESIGN_TAB_NOTIF_TEXT_COLOR(Keys.featureRedesign_TabNotificationTextColor, Kind.COLOR, ModernChatConfigBase::featureRedesign_TabNotificationTextColor),
         FEATURE_REDESIGN_TAB_CLOSE_BTN_COLOR(Keys.featureRedesign_TabCloseButtonColor, Kind.COLOR, ModernChatConfigBase::featureRedesign_TabCloseButtonColor),
         FEATURE_REDESIGN_TAB_CLOSE_BTN_TEXT_COLOR(Keys.featureRedesign_TabCloseButtonTextColor, Kind.COLOR, ModernChatConfigBase::featureRedesign_TabCloseButtonTextColor),
+        FEATURE_REDESIGN_TAB_NOTIF_STYLE(Keys.featureRedesign_TabNotificationStyle, TabNotificationStyle.class, ModernChatConfigBase::featureRedesign_TabNotificationStyle),
+        FEATURE_REDESIGN_TAB_NOTIF_POSITION(Keys.featureRedesign_TabNotificationPosition, TabNotificationPosition.class, ModernChatConfigBase::featureRedesign_TabNotificationPosition),
+        FEATURE_REDESIGN_TAB_CLOSE_BTN_POSITION(Keys.featureRedesign_TabCloseButtonPosition, TabCloseButtonPosition.class, ModernChatConfigBase::featureRedesign_TabCloseButtonPosition),
+        FEATURE_REDESIGN_TAB_CLOSE_BTN_VISIBILITY(Keys.featureRedesign_TabCloseButtonVisibility, TabCloseButtonVisibility.class, ModernChatConfigBase::featureRedesign_TabCloseButtonVisibility),
+        FEATURE_REDESIGN_TAB_CLOSE_BTN_SIZE(Keys.featureRedesign_TabCloseButtonSize, Kind.INT, ModernChatConfigBase::featureRedesign_TabCloseButtonSize),
         FEATURE_REDESIGN_FILTER_BTN_COLOR(Keys.featureRedesign_FilterButtonColor, Kind.COLOR, ModernChatConfigBase::featureRedesign_FilterButtonColor),
         FEATURE_REDESIGN_FILTER_POPUP_BG_COLOR(Keys.featureRedesign_FilterPopupBackgroundColor, Kind.COLOR, ModernChatConfigBase::featureRedesign_FilterPopupBackgroundColor),
         FEATURE_REDESIGN_FILTER_POPUP_BORDER_COLOR(Keys.featureRedesign_FilterPopupBorderColor, Kind.COLOR, ModernChatConfigBase::featureRedesign_FilterPopupBorderColor),
@@ -405,6 +419,7 @@ public interface ModernChatConfigBase extends
         PEEK_TIMESTAMP_COLOR(Keys.featurePeek_TimestampColor, Kind.COLOR, ModernChatConfigBase::featurePeek_TimestampColor),
         PEEK_TYPE_PREFIX_COLOR(Keys.featurePeek_TypePrefixColor, Kind.COLOR, ModernChatConfigBase::featurePeek_TypePrefixColor),
         PEEK_NAME_COLOR(Keys.featurePeek_NameColor, Kind.COLOR, ModernChatConfigBase::featurePeek_NameColor),
+        PEEK_SOURCE_TAB_INDICATOR_COLOR(Keys.featurePeek_SourceTabIndicatorColor, Kind.COLOR, ModernChatConfigBase::featurePeek_SourceTabIndicatorColor),
         PEEK_RENDER_BEHIND_INTERFACES(Keys.featurePeek_RenderBehindInterfaces, Kind.BOOL, ModernChatConfigBase::featurePeek_RenderBehindInterfaces),
 
         // ---- Commands ----
@@ -618,6 +633,11 @@ public interface ModernChatConfigBase extends
         @Override public Color featureRedesign_TabNotificationTextColor() { return getColor(Keys.featureRedesign_TabNotificationTextColor, DEFAULTS.featureRedesign_TabNotificationTextColor()); }
         @Override public Color featureRedesign_TabCloseButtonColor() { return getColor(Keys.featureRedesign_TabCloseButtonColor, DEFAULTS.featureRedesign_TabCloseButtonColor()); }
         @Override public Color featureRedesign_TabCloseButtonTextColor() { return getColor(Keys.featureRedesign_TabCloseButtonTextColor, DEFAULTS.featureRedesign_TabCloseButtonTextColor()); }
+        @Override public TabNotificationStyle featureRedesign_TabNotificationStyle() { return getEnum(Keys.featureRedesign_TabNotificationStyle, DEFAULTS.featureRedesign_TabNotificationStyle(), TabNotificationStyle.class); }
+        @Override public TabNotificationPosition featureRedesign_TabNotificationPosition() { return getEnum(Keys.featureRedesign_TabNotificationPosition, DEFAULTS.featureRedesign_TabNotificationPosition(), TabNotificationPosition.class); }
+        @Override public TabCloseButtonPosition featureRedesign_TabCloseButtonPosition() { return getEnum(Keys.featureRedesign_TabCloseButtonPosition, DEFAULTS.featureRedesign_TabCloseButtonPosition(), TabCloseButtonPosition.class); }
+        @Override public TabCloseButtonVisibility featureRedesign_TabCloseButtonVisibility() { return getEnum(Keys.featureRedesign_TabCloseButtonVisibility, DEFAULTS.featureRedesign_TabCloseButtonVisibility(), TabCloseButtonVisibility.class); }
+        @Override public int featureRedesign_TabCloseButtonSize() { return getInt(Keys.featureRedesign_TabCloseButtonSize, DEFAULTS.featureRedesign_TabCloseButtonSize()); }
         @Override public Color featureRedesign_FilterButtonColor() { return getColor(Keys.featureRedesign_FilterButtonColor, DEFAULTS.featureRedesign_FilterButtonColor()); }
         @Override public Color featureRedesign_FilterPopupBackgroundColor() { return getColor(Keys.featureRedesign_FilterPopupBackgroundColor, DEFAULTS.featureRedesign_FilterPopupBackgroundColor()); }
         @Override public Color featureRedesign_FilterPopupBorderColor() { return getColor(Keys.featureRedesign_FilterPopupBorderColor, DEFAULTS.featureRedesign_FilterPopupBorderColor()); }
@@ -748,6 +768,12 @@ public interface ModernChatConfigBase extends
         @Override public boolean featureNotify_OnPrivateMessage() { return getBool(Keys.featureNotify_OnPrivateMessage, DEFAULTS.featureNotify_OnPrivateMessage()); }
         @Override public boolean featureNotify_OnFriendsChat() { return getBool(Keys.featureNotify_OnFriendsChat, DEFAULTS.featureNotify_OnFriendsChat()); }
         @Override public boolean featureNotify_OnClan() { return getBool(Keys.featureNotify_OnClan, DEFAULTS.featureNotify_OnClan()); }
+
+        /** Whether the profile sets this field itself, rather than leaving it to the default. */
+        public boolean defines(Field field) {
+            JsonElement el = get(field.key);
+            return el != null && !el.isJsonNull();
+        }
 
         public JsonElement get(String key) {
             String kl = key.toLowerCase(Locale.ROOT);

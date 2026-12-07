@@ -4,6 +4,10 @@ import com.modernchat.common.ChatMode;
 import com.modernchat.common.FontStyle;
 import com.modernchat.common.InputColorMode;
 import com.modernchat.common.Sfx;
+import com.modernchat.common.TabCloseButtonPosition;
+import com.modernchat.common.TabCloseButtonVisibility;
+import com.modernchat.common.TabNotificationPosition;
+import com.modernchat.common.TabNotificationStyle;
 import net.runelite.client.config.Alpha;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
@@ -350,7 +354,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     )
     @Override
     default FontStyle featureRedesign_FontStyle() {
-        return FontStyle.RUNE;
+        return FontStyle.IBM_PLEX_BOLD;
     }
 
     @ConfigItem(
@@ -363,7 +367,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Units(Units.PIXELS)
     @Override
     default int featureRedesign_InputFontSize() {
-        return 16;
+        return 15;
     }
 
     @ConfigItem(
@@ -376,7 +380,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Units(Units.PIXELS)
     @Override
     default int featureRedesign_TabFontSize() {
-        return 16;
+        return 14;
     }
 
     @ConfigItem(
@@ -389,7 +393,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Units(Units.PIXELS)
     @Override
     default int featureRedesign_TabBadgeFontSize() {
-        return 12;
+        return 11;
     }
 
     @ConfigItem(
@@ -401,7 +405,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     )
     @Override
     default FontStyle featureRedesign_MessageContainer_LineFontStyle() {
-        return FontStyle.RUNE;
+        return FontStyle.IBM_PLEX_MED;
     }
 
     @ConfigItem(
@@ -414,7 +418,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Units(Units.PIXELS)
     @Override
     default int featureRedesign_MessageContainer_LineFontSize() {
-        return 16;
+        return 15;
     }
 
     @ConfigItem(
@@ -428,7 +432,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Units(Units.PIXELS)
     @Override
     default int featureRedesign_Padding() {
-        return 8;
+        return 10;
     }
 
     @ConfigItem(
@@ -452,7 +456,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     )
     @Override
     default boolean featureRedesign_MessageContainer_BottomAlign() {
-        return false;
+        return true;
     }
 
     @ConfigItem(
@@ -466,7 +470,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Units(Units.PIXELS)
     @Override
     default int featureRedesign_MessageContainer_ScrollbarWidth() {
-        return 8;
+        return 5;
     }
 
     @ConfigItem(
@@ -479,7 +483,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_BackdropColor() {
-        return new Color(0, 0, 0, 100);
+        return new Color(12, 17, 22, 92);
     }
 
     @ConfigItem(
@@ -492,7 +496,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_BorderColor() {
-        return new Color(12, 12, 12, 0);
+        return new Color(255, 255, 255, 56);
     }
 
     @ConfigItem(
@@ -519,7 +523,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_InputPrefixColor() {
-        return new Color(160, 200, 255);
+        return new Color(94, 234, 212);
     }
 
     @ConfigItem(
@@ -532,7 +536,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_InputBackgroundColor() {
-        return new Color(0, 0, 0, 145);
+        return new Color(8, 12, 16, 150);
     }
 
     @ConfigItem(
@@ -545,7 +549,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_InputBorderColor() {
-        return new Color(255, 255, 255, 40);
+        return new Color(255, 255, 255, 60);
     }
 
     @ConfigItem(
@@ -558,7 +562,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_InputShadowColor() {
-        return new Color(0, 0, 0, 200);
+        return new Color(0, 0, 0, 170);
     }
 
     @ConfigItem(
@@ -584,7 +588,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_InputCaretColor() {
-        return Color.WHITE;
+        return new Color(94, 234, 212);
     }
 
     @ConfigItem(
@@ -597,7 +601,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_TabBarBackgroundColor() {
-        return new Color(0, 0, 0, 50);
+        return new Color(0, 0, 0, 0);
     }
 
     @ConfigItem(
@@ -610,7 +614,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_TabColor() {
-        return new Color(35, 35, 35, 180);
+        return new Color(255, 255, 255, 20);
     }
 
     @ConfigItem(
@@ -623,7 +627,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_TabSelectedColor() {
-        return new Color(60, 60, 60, 220);
+        return new Color(15, 118, 110, 200);
     }
 
     @ConfigItem(
@@ -636,7 +640,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_TabBorderColor() {
-        return new Color(255, 255, 255, 70);
+        return new Color(255, 255, 255, 16);
     }
 
     @ConfigItem(
@@ -649,7 +653,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_TabBorderSelectedColor() {
-        return new Color(255, 255, 255, 140);
+        return new Color(94, 234, 212, 170);
     }
 
     @ConfigItem(
@@ -675,7 +679,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_TabUnreadPulseToColor() {
-        return new Color(255,180,60);
+        return new Color(94, 234, 212);
     }
 
     @ConfigItem(
@@ -701,7 +705,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_TabNotificationColor() {
-        return new Color(200, 60, 60, 230);
+        return new Color(244, 63, 94, 245);
     }
 
     @ConfigItem(
@@ -718,6 +722,30 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     }
 
     @ConfigItem(
+        keyName = Keys.featureRedesign_TabNotificationPosition,
+        name = "Tab Notification Position",
+        description = "Where a tab shows its unread notification: left or right of the name, or over the tab's top right corner",
+        position = 28,
+        section = modernChatStyleSection
+    )
+    @Override
+    default TabNotificationPosition featureRedesign_TabNotificationPosition() {
+        return TabNotificationPosition.RIGHT;
+    }
+
+    @ConfigItem(
+        keyName = Keys.featureRedesign_TabNotificationStyle,
+        name = "Tab Notification Style",
+        description = "Show the number of unread messages, or just a dot",
+        position = 28,
+        section = modernChatStyleSection
+    )
+    @Override
+    default TabNotificationStyle featureRedesign_TabNotificationStyle() {
+        return TabNotificationStyle.COUNT;
+    }
+
+    @ConfigItem(
         keyName = Keys.featureRedesign_TabCloseButtonColor,
         name = "Tab Close Button Color",
         description = "Color for the tab close button",
@@ -727,7 +755,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_TabCloseButtonColor() {
-        return new Color(200, 60, 60, 230);
+        return new Color(255, 255, 255, 26);
     }
 
     @ConfigItem(
@@ -740,7 +768,45 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_TabCloseButtonTextColor() {
-        return Color.WHITE;
+        return new Color(255, 255, 255, 200);
+    }
+
+    @ConfigItem(
+        keyName = Keys.featureRedesign_TabCloseButtonPosition,
+        name = "Tab Close Button Position",
+        description = "Which side of the tab the close button is on",
+        position = 30,
+        section = modernChatStyleSection
+    )
+    @Override
+    default TabCloseButtonPosition featureRedesign_TabCloseButtonPosition() {
+        return TabCloseButtonPosition.RIGHT;
+    }
+
+    @ConfigItem(
+        keyName = Keys.featureRedesign_TabCloseButtonSize,
+        name = "Tab Close Button Size",
+        description = "Size of the tab close button",
+        position = 30,
+        section = modernChatStyleSection
+    )
+    @Range(min = 8, max = 32)
+    @Units(Units.PIXELS)
+    @Override
+    default int featureRedesign_TabCloseButtonSize() {
+        return 13;
+    }
+
+    @ConfigItem(
+        keyName = Keys.featureRedesign_TabCloseButtonVisibility,
+        name = "Tab Close Button Visibility",
+        description = "Always show the tab close button, or only while the mouse is over the tab. Tabs can also be closed from the right-click menu.",
+        position = 30,
+        section = modernChatStyleSection
+    )
+    @Override
+    default TabCloseButtonVisibility featureRedesign_TabCloseButtonVisibility() {
+        return TabCloseButtonVisibility.ALWAYS;
     }
 
     @ConfigItem(
@@ -753,7 +819,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_FilterButtonColor() {
-        return Color.WHITE;
+        return new Color(211, 221, 230);
     }
 
     @ConfigItem(
@@ -766,7 +832,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_FilterPopupBackgroundColor() {
-        return new Color(35, 35, 35, 240);
+        return new Color(12, 17, 22, 240);
     }
 
     @ConfigItem(
@@ -779,7 +845,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_FilterPopupBorderColor() {
-        return new Color(80, 80, 80);
+        return new Color(94, 234, 212, 110);
     }
 
     @ConfigItem(
@@ -805,7 +871,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_FilterPopupCheckboxColor() {
-        return new Color(40, 40, 40);
+        return new Color(34, 48, 58);
     }
 
     @ConfigItem(
@@ -818,7 +884,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_FilterPopupCheckmarkColor() {
-        return new Color(100, 200, 100);
+        return new Color(94, 234, 212);
     }
 
     @ConfigItem(
@@ -832,7 +898,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Units(Units.PIXELS)
     @Override
     default int featureRedesign_ReportButtonFontSize() {
-        return -1;
+        return 12;
     }
 
     @ConfigItem(
@@ -845,7 +911,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_ReportButtonColor() {
-        return new Color(180, 40, 40, 0);
+        return new Color(0, 0, 0, 0);
     }
 
     @ConfigItem(
@@ -858,7 +924,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_ReportButtonTextColor() {
-        return Color.GRAY;
+        return new Color(211, 221, 230);
     }
 
     @ConfigItem(
@@ -910,7 +976,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Range(min = -500, max = 500)
     @Override
     default int featureRedesign_MessageContainer_PaddingTop() {
-        return 4;
+        return 6;
     }
 
     @ConfigItem(
@@ -923,7 +989,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Range(min = -500, max = 500)
     @Override
     default int featureRedesign_MessageContainer_PaddingLeft() {
-        return 5;
+        return 8;
     }
 
     @ConfigItem(
@@ -936,7 +1002,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Range(min = -500, max = 500)
     @Override
     default int featureRedesign_MessageContainer_PaddingBottom() {
-        return 0;
+        return 6;
     }
 
     @ConfigItem(
@@ -949,7 +1015,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Range(min = -500, max = 500)
     @Override
     default int featureRedesign_MessageContainer_PaddingRight() {
-        return 2;
+        return 4;
     }
 
     @ConfigItem(
@@ -978,13 +1044,13 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Units(Units.PIXELS)
     @Override
     default int featureRedesign_MessageContainer_MessageSpacing() {
-        return 0;
+        return 3;
     }
 
     @ConfigItem(
         keyName = Keys.featureRedesign_MessageContainer_ScrollStep,
         name = "Message Scroll Step",
-        description = "Number of lines to scroll when using the mouse wheel",
+        description = "Number of pixels to scroll when using the mouse wheel",
         position = 48,
         section = modernChatStyleSection
     )
@@ -1018,7 +1084,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Units(Units.PIXELS)
     @Override
     default int featureRedesign_MessageContainer_TextOutline() {
-        return 0;
+        return 1;
     }
 
     @ConfigItem(
@@ -1031,7 +1097,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_MessageContainer_BackdropColor() {
-        return new Color(0, 0, 0, 150);
+        return new Color(12, 17, 22, 0);
     }
 
     @ConfigItem(
@@ -1044,7 +1110,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_MessageContainer_BorderColor() {
-        return new Color(12, 12, 12, 0);
+        return new Color(0, 0, 0, 0);
     }
 
     @ConfigItem(
@@ -1057,7 +1123,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_MessageContainer_ShadowColor() {
-        return new Color(0, 0, 0, 200);
+        return new Color(0, 0, 0, 150);
     }
 
     @ConfigItem(
@@ -1070,7 +1136,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_MessageContainer_ScrollbarTrackColor() {
-        return new Color(255, 255, 255, 32);
+        return new Color(255, 255, 255, 14);
     }
 
     @ConfigItem(
@@ -1083,7 +1149,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_MessageContainer_ScrollbarThumbColor() {
-        return new Color(255, 255, 255, 144);
+        return new Color(94, 234, 212, 150);
     }
 
     @ConfigItem(
@@ -1096,7 +1162,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_TimestampColor() {
-        return new Color(0, 0, 0, 0); // Fully transparent = use line color
+        return new Color(211, 221, 230);
     }
 
     @ConfigItem(
@@ -1109,20 +1175,20 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Alpha
     @Override
     default Color featureRedesign_TypePrefixColor() {
-        return new Color(0, 0, 0, 0); // Fully transparent = use line color
+        return new Color(94, 234, 212);
     }
 
     @ConfigItem(
         keyName = Keys.featureRedesign_NameColor,
         name = "Name Color",
-        description = "Color for sender names in chat messages. Set fully transparent to use message color. Applies to new messages.",
+        description = "Color for sender names in chat messages. Set fully transparent to use message color.",
         position = 58,
         section = modernChatStyleSection
     )
     @Alpha
     @Override
     default Color featureRedesign_NameColor() {
-        return new Color(0, 0, 0, 0); // Fully transparent = use message color
+        return Color.WHITE;
     }
 
     /* ------------ General Settings ------------ */
@@ -1239,39 +1305,39 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @ConfigItem(
         keyName = Keys.general_PublicChatColor,
         name = "Public Chat Color",
-        description = "Color for public chat messages in the peek overlay",
+        description = "Color for public chat messages",
         position = 8,
         section = generalSection
     )
     @Override
     default Color general_PublicChatColor() {
-        return Color.WHITE;
+        return new Color(233, 240, 245);
     }
 
     @Alpha
     @ConfigItem(
         keyName = Keys.general_FriendsChatColor,
         name = "Friends Chat Color",
-        description = "Color for friends chat messages in the peek overlay",
+        description = "Color for friends chat messages",
         position = 9,
         section = generalSection
     )
     @Override
     default Color general_FriendsChatColor() {
-        return new Color(0x00FF80); // light green
+        return new Color(125, 245, 180);
     }
 
     @Alpha
     @ConfigItem(
         keyName = Keys.general_ClanChatColor,
         name = "Clan Chat Color",
-        description = "Color for clan chat messages in the peek overlay",
+        description = "Color for clan chat messages",
         position = 10,
         section = generalSection
     )
     @Override
     default Color general_ClanChatColor() {
-        return new Color(0x80C0FF); // light blue
+        return new Color(134, 208, 255);
     }
 
     @Alpha
@@ -1284,59 +1350,59 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     )
     @Override
     default Color general_ClanGuestChatColor() {
-        return new Color(0, 0, 0, 0); // Fully transparent = use Clan Chat Color
+        return new Color(200, 184, 255);
     }
 
     @Alpha
     @ConfigItem(
         keyName = Keys.general_PrivateChatColor,
         name = "Private Chat Color",
-        description = "Color for private chat messages in the peek overlay",
+        description = "Color for private chat messages",
         position = 12,
         section = generalSection
     )
     @Override
     default Color general_PrivateChatColor() {
-        return new Color(0xFF80FF); // light purple
+        return new Color(255, 166, 225);
     }
 
     @Alpha
     @ConfigItem(
         keyName = Keys.general_SystemChatColor,
         name = "System Chat Color",
-        description = "Color for system chat messages in the peek overlay",
+        description = "Color for system chat messages",
         position = 13,
         section = generalSection
     )
     @Override
     default Color general_SystemChatColor() {
-        return new Color(0xCFCFCF); // light gray
+        return new Color(211, 221, 230);
     }
 
     @Alpha
     @ConfigItem(
         keyName = Keys.general_WelcomeChatColor,
         name = "Welcome Chat Color",
-        description = "Color for welcome chat messages in the peek overlay",
+        description = "Color for welcome chat messages",
         position = 14,
         section = generalSection
     )
     @Override
     default Color general_WelcomeChatColor() {
-        return Color.WHITE;
+        return new Color(94, 234, 212);
     }
 
     @Alpha
     @ConfigItem(
         keyName = Keys.general_TradeChatColor,
         name = "Trade Chat Color",
-        description = "Color for trade chat messages in the peek overlay",
+        description = "Color for trade chat messages",
         position = 15,
         section = generalSection
     )
     @Override
     default Color general_TradeChatColor() {
-        return Color.ORANGE;
+        return new Color(255, 210, 122);
     }
 
     /* ------------ Feature: Toggle Chat ------------ */
@@ -1595,7 +1661,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     )
     @Override
     default Color featurePeek_BackgroundColor() {
-        return new Color(12, 12, 12, 0);
+        return new Color(0, 0, 0, 0);
     }
 
     @Alpha
@@ -1608,7 +1674,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     )
     @Override
     default Color featurePeek_BorderColor() {
-        return new Color(12, 12, 12, 0);
+        return new Color(0, 0, 0, 0);
     }
 
     @ConfigItem(
@@ -1620,20 +1686,20 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     )
     @Override
     default FontStyle featurePeek_FontStyle() {
-        return FontStyle.RUNE;
+        return FontStyle.IBM_PLEX_BOLD;
     }
 
     @ConfigItem(
         keyName = Keys.featurePeek_FontSize,
         name = "Font Size",
-        description = "Show an overlay when the chat is hidden to peek at messages",
+        description = "Font size for the peek overlay",
         position = 10,
         section = peekOverlaySection
     )
     @Units(Units.PIXELS)
     @Override
     default int featurePeek_FontSize() {
-        return 16;
+        return 15;
     }
 
     @ConfigItem(
@@ -1661,7 +1727,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Units(Units.PIXELS)
     @Override
     default int featurePeek_TextOutline() {
-        return 0;
+        return 1;
     }
 
     @ConfigItem(
@@ -1703,7 +1769,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Units(Units.PIXELS)
     @Override
     default int featurePeek_Padding() {
-        return 8;
+        return 14;
     }
 
     @ConfigItem(
@@ -1837,7 +1903,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @ConfigItem(
         keyName = Keys.featurePeek_NameColor,
         name = "Name Color",
-        description = "Color for sender names in chat messages. Set fully transparent to use Modern Design color, or message color if that is also transparent. Applies to new messages.",
+        description = "Color for sender names in chat messages. Set fully transparent to use Modern Design color, or message color if that is also transparent.",
         position = 28,
         section = peekOverlaySection
     )
@@ -1886,7 +1952,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     @Units(Units.PIXELS)
     @Override
     default int featurePeek_MessageSpacing() {
-        return 0;
+        return 2;
     }
 
     @ConfigItem(
@@ -1910,7 +1976,7 @@ public interface ModernChatConfig extends Config, ModernChatConfigBase
     )
     @Override
     default boolean featurePeek_BottomAlign() {
-        return false;
+        return true;
     }
 
     @ConfigItem(

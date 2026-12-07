@@ -6,6 +6,7 @@ import lombok.ToString;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.MessageNode;
 
+import java.awt.Color;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -14,6 +15,8 @@ public final class RichLine
 {
     private final List<TextSegment> segs = new ArrayList<>();
     private ChatMessageType type = ChatMessageType.GAMEMESSAGE;
+    /** The chat color the line was made with, which its segments share */
+    private Color baseColor;
     private long timestamp;
     private String sender;
     private String receiver;

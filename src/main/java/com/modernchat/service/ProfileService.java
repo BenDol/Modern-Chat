@@ -12,6 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.util.Filepath;
 
+import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import javax.swing.JButton;
@@ -31,6 +32,11 @@ import java.awt.Dialog;
 import java.awt.FlowLayout;
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -57,6 +63,16 @@ public class ProfileService implements ChatService
 
     private static final String PROFILE_EXT = ".json";
 
+    private static final String DESIGNS_PATH = "/com/modernchat/designs/";
+
+    /**
+     * The designs that ship with the plugin, in the order they are listed. They hold the look of
+     * the chat only, so choosing one leaves every other setting alone, and they are read-only:
+     * players save their own copy under another name. The first is also the look of a new
+     * install, through the defaults in {@link ModernChatConfig}.
+     */
+    public static final List<String> BUILT_IN_DESIGNS = List.of("modern-glass", "modern-midnight", "modern-gold");
+
     /** Set by the plugin from its plugin directory before startUp. */
     @Getter
     private volatile Filepath profilesDir;
@@ -80,6 +96,11 @@ public class ProfileService implements ChatService
 
     public Optional<ModernChatConfigBase> getActiveProfile() {
         return Optional.ofNullable(activeProfile).map(profiles::get);
+    }
+
+    /** True for a design that ships with the plugin. File names differ only by case on some systems, so case is ignored. */
+    public static boolean isBuiltIn(@Nullable String name) {
+        return name != null && BUILT_IN_DESIGNS.contains(name.toLowerCase(Locale.ROOT));
     }
 
     /** Set active profile by name; returns true if it exists. */
@@ -151,22 +172,47 @@ public class ProfileService implements ChatService
     public void startUp() {
         try {
             loadAllProfiles();
-            if (profiles.size() == 1) {
-                activeProfile = profiles.keySet().iterator().next();
+            List<String> own = profiles.keySet().stream().filter(n -> !isBuiltIn(n)).collect(Collectors.toList());
+            if (own.size() == 1) {
+                activeProfile = own.get(0);
+            } else {
+                activeProfile = findDesignInUse();
             }
         } catch (IOException e) {
             log.error("[ModernChat] Failed to load profiles: {}", e.getMessage(), e);
         }
     }
 
+    /** The built-in design the current settings match, so the active design is still known after a restart. */
+    private @Nullable String findDesignInUse() {
+        ModernChatConfigBase live = configManager.getConfig(ModernChatConfig.class);
+        for (String name : BUILT_IN_DESIGNS) {
+            ModernChatConfigBase design = profiles.get(name);
+            if (design instanceof ModernChatProfile && Arrays.stream(Field.values())
+                .filter(((ModernChatProfile) design)::defines)
+                .allMatch(f -> Objects.equals(f.<Object>read(design), f.<Object>read(live)))) {
+                return name;
+            }
+        }
+        return null;
+    }
+
     @Override
     public void shutDown() {
     }
 
-    /** Load all *.json files in the profiles directory. */
+    /** Load the built-in designs and all *.json files in the profiles directory. */
     public void loadAllProfiles() throws IOException {
-        Filepath dir = ensureDir();
         profiles.clear();
+        for (String name : BUILT_IN_DESIGNS) {
+            try {
+                profiles.put(name, loadBuiltIn(name));
+            } catch (IOException | RuntimeException e) {
+                log.error("[ModernChat] Failed to load the built-in design {}", name, e);
+            }
+        }
+
+        Filepath dir = ensureDir();
 
         List<Filepath> files;
         try (Stream<Filepath> s = dir.walk(1)) {
@@ -177,6 +223,10 @@ public class ProfileService implements ChatService
         }
 
         for (Filepath f : files) {
+            if (isBuiltIn(stripExt(f.getFileName()))) {
+                log.warn("[ModernChat] Skipping profile {}: a built-in design has that name, rename the file to use it", f.getFileName());
+                continue;
+            }
             try {
                 profiles.put(stripExt(f.getFileName()), loadProfile(f));
             } catch (IOException | RuntimeException e) {
@@ -189,27 +239,43 @@ public class ProfileService implements ChatService
     /** Load a single profile JSON into a ModernChatConfigBase. */
     public ModernChatConfigBase loadProfile(Filepath file) throws IOException {
         try (BufferedReader br = file.openBufferedReader()) {
-            JsonElement root = new JsonParser().parse(br);
-            if (root == null || !root.isJsonObject()) {
-                throw new IOException("Invalid profile JSON (expecting object): " + file);
-            }
-            return new ModernChatProfile(root.getAsJsonObject());
+            return parseProfile(br, file.toString());
         }
+    }
+
+    private static ModernChatProfile loadBuiltIn(String name) throws IOException {
+        String path = DESIGNS_PATH + name + PROFILE_EXT;
+        try (InputStream in = ProfileService.class.getResourceAsStream(path)) {
+            if (in == null)
+                throw new IOException("Missing resource " + path);
+            return parseProfile(new InputStreamReader(in, StandardCharsets.UTF_8), path);
+        }
+    }
+
+    private static ModernChatProfile parseProfile(Reader reader, String source) throws IOException {
+        JsonElement root = new JsonParser().parse(reader);
+        if (root == null || !root.isJsonObject()) {
+            throw new IOException("Invalid profile JSON (expecting object): " + source);
+        }
+        return new ModernChatProfile(root.getAsJsonObject());
     }
 
     public void applyActiveProfileToConfig() {
         ModernChatConfigBase cfg = getActiveProfile().orElse(DEFAULTS);
-        applyProfileToConfig(configManager, cfg);
+        for (Field field : activeProfileFields()) {
+            Object v = field.read(cfg);
+            setCfg(configManager, GROUP, field.key, v);
+        }
     }
 
-    public static void applyProfileToConfig(ConfigManager cm, ModernChatConfigBase cfg) {
-        for (Field k : ModernChatConfigBase.Field.values()) {
-            if (k.key.equals(Field.FEATURE_EXAMPLE.key))
-                continue; // skip example feature, not a real config key
-
-            Object v = k.read(cfg);
-            setCfg(cm, GROUP, k.key, v);
-        }
+    /** The settings the active profile changes: only the ones it defines for a built-in design, all of them otherwise. */
+    List<Field> activeProfileFields() {
+        ModernChatConfigBase cfg = getActiveProfile().orElse(DEFAULTS);
+        boolean definedOnly = isBuiltIn(activeProfile) && cfg instanceof ModernChatProfile;
+        return Arrays.stream(Field.values())
+            .filter(f -> f != Field.FEATURE_EXAMPLE) // not a real config key
+            .filter(f -> !definedOnly || ((ModernChatProfile) cfg).defines(f))
+            .collect(Collectors.toList());
     }
 
     public void saveCurrentToProfile(ConfigManager cm, String profileName) throws IOException {
@@ -233,6 +299,9 @@ public class ProfileService implements ChatService
     }
 
     private void saveProfile(String profileName, ModernChatConfigBase cfg, boolean failIfExists) throws IOException {
+        if (isBuiltIn(profileName))
+            throw new IOException("\"" + profileName + "\" is a built-in design and can't be changed, save it under another name");
+
         ensureDir();
         Filepath out = resolveProfileFile(profileName);
 
