@@ -271,19 +271,26 @@ public class ChatOverlay extends OverlayPanel
     @Getter private int desiredChatWidth;
     @Getter private int desiredChatHeight;
 
-    // Tab drag state
+    // Tab drag state. The mouse handlers write it on the AWT thread and the tab bar reads it
+    // while rendering, so the shared fields are volatile and the bar reads each one once
     private static final int DRAG_THRESHOLD_PX = 3;
-    private boolean draggingTab = false;
+    // How fast a tab slides to a new slot: it covers 1 - 1/e of the remaining distance per
+    // this many ms, so a move settles in about three times this
+    private static final float TAB_SLIDE_TAU_MS = 45f;
+    // A frame further apart than this (the bar was not drawn) places tabs without sliding
+    private static final long TAB_SLIDE_MAX_FRAME_GAP_MS = 250;
+    private volatile boolean draggingTab = false;
     private boolean didReorder = false;
-    private Tab dragTab = null;
+    private volatile Tab dragTab = null;
     private String pendingSelectTabKey = null;
 
     private int pressX = 0;
     private int dragOffsetX = 0;
-    private int dragVisualX = 0;
+    private volatile int dragVisualX = 0;
     private int dragStartIndex = -1;
-    private int dragTargetIndex = -1;
-    private int dragTabWidth = 0;
+    // Where the dragged tab drops, among the other tabs; set by the tab bar from what it draws
+    private volatile int dragTargetIndex = -1;
+    private long lastTabBarFrameNanos = 0;
 
     private int tabsScrollPx = 0;
     private int tabsTotalWidth = 0;
@@ -698,8 +705,16 @@ public class ChatOverlay extends OverlayPanel
         tabsTotalWidth = total;
         clampTabScroll(width);
 
-        final java.awt.Point mouse = hoverPoint();
-        final Tab dragged = draggingTab ? dragTab : null; // changed by the mouse handlers on another thread
+        // Read once: the mouse handlers change these on another thread mid-frame
+        final Tab dragCandidate = draggingTab ? dragTab : null;
+        final TabLayout dragLayout = dragCandidate != null ? layouts.get(dragCandidate) : null;
+        final Tab dragged = dragLayout != null ? dragCandidate : null;
+        // No hover highlight while a tab is dragged: tabs slide under a cursor that stays put
+        final java.awt.Point mouse = dragged == null ? hoverPoint() : null;
+
+        // Canvas x of the first tab slot; slot positions below are measured from it
+        final int origin = x + TAB_GAP - tabsScrollPx;
+        final float follow = tabSlideFollow();
 
         // clip everything we draw for the tab bar, with room above for corner badges
         Shape oldClip = g.getClip();
@@ -709,30 +724,45 @@ public class ChatOverlay extends OverlayPanel
         g.setColor(config.getTabBarBackgroundColor());
         g.fillRoundRect(x, y, width, h, 8, 8);
 
-        int cx = x + TAB_GAP - tabsScrollPx;
-        int filteredIdx = 0;
+        // The dragged tab follows the mouse inside the bar, and drops into the slot nearest to
+        // where it is drawn. The slots come from the tab widths alone, never from where tabs
+        // were drawn last frame, so the drop slot cannot feed back on itself and flicker
+        int dragDrawX = 0;
+        int dropAt = -1;
+        if (dragged != null) {
+            final int dw = dragLayout.getWidth();
+            dragDrawX = MathUtil.clamp(dragVisualX, x + 2, Math.max(x + 2, x + width - dw - 2));
+            final int[] otherWidths = new int[layouts.size() - 1];
+            int i = 0;
+            for (Map.Entry<Tab, TabLayout> entry : layouts.entrySet())
+                if (entry.getKey() != dragged)
+                    otherWidths[i++] = entry.getValue().getWidth();
+            dropAt = dropIndex(otherWidths, TAB_GAP, dragDrawX - origin);
+            dragTargetIndex = dropAt;
+        }
 
+        int slot = 0;      // left of the next tab, from origin
+        int otherIdx = 0;  // counts the tabs other than the dragged one
         for (Map.Entry<Tab, TabLayout> entry : layouts.entrySet()) {
             final Tab t = entry.getKey();
             final TabLayout layout = entry.getValue();
             final int w = layout.getWidth();
 
-            if (dragged != null && t != dragged && filteredIdx == dragTargetIndex) {
-                cx += (dragTabWidth > 0 ? dragTabWidth : w) + TAB_GAP;
-            }
+            if (t == dragged)
+                continue; // drawn on top after the others
 
-            if (t == dragged) {
-                // we'll draw the dragged one after the loop
-                filteredIdx++;
-                continue;
-            }
+            // Leave the dragged tab's room open where it would drop
+            final boolean afterDropSlot = dropAt >= 0 && otherIdx >= dropAt;
+            if (otherIdx == dropAt)
+                slot += dragLayout.getWidth() + TAB_GAP;
 
-            t.getBounds().setBounds(cx, y, w, h);
-            drawTab(g, t, layout, fm, cx, y, mouse);
+            final int tx = origin + Math.round(t.slideTo(slot, afterDropSlot ? otherIdx + 1 : otherIdx, follow));
+            t.getBounds().setBounds(tx, y, w, h);
+            drawTab(g, t, layout, fm, tx, y, mouse);
             updateCloseBounds(t, layout);
 
-            cx += w + TAB_GAP;
-            filteredIdx++;
+            slot += w + TAB_GAP;
+            otherIdx++;
         }
 
         // Badges go on last: a corner badge reaches over the tab beside it
@@ -742,15 +772,15 @@ public class ChatOverlay extends OverlayPanel
         });
 
         // Draw the dragged tab on top (also clipped)
-        final TabLayout dragLayout = dragged != null ? layouts.get(dragged) : null;
-        if (dragLayout != null) {
-            int w = dragLayout.getWidth();
-            int drawX = MathUtil.clamp(dragVisualX, x + 2, Math.max(x + 2, x + width - w - 2));
+        if (dragged != null) {
+            final int w = dragLayout.getWidth();
+            // Remembered so that on release the tab slides from here into its slot
+            dragged.holdAt(dragDrawX - origin);
 
             g.setColor(new Color(0, 0, 0, 120));
-            g.fillRoundRect(drawX + 2, y + 2, w, h, TAB_ARC, TAB_ARC);
-            drawTab(g, dragged, dragLayout, fm, drawX, y, null);
-            drawTabBadge(g, dragged, dragLayout, badgeFont, drawX, y, null);
+            g.fillRoundRect(dragDrawX + 2, y + 2, w, h, TAB_ARC, TAB_ARC);
+            drawTab(g, dragged, dragLayout, fm, dragDrawX, y, null);
+            drawTabBadge(g, dragged, dragLayout, badgeFont, dragDrawX, y, null);
         }
 
         // restore clip
@@ -1902,61 +1932,42 @@ public class ChatOverlay extends OverlayPanel
         }
     }
 
-    private boolean moveTabToIndex(Tab tab, int newIndex) {
-        int old = tabOrder.indexOf(tab);
-        if (old < 0)
-            return false;
-
-        newIndex = Math.max(0, Math.min(newIndex, tabOrder.size() - 1));
-        int adjusted = newIndex > old ? newIndex - 1 : newIndex;
-        if (adjusted == old)
-            return false;
-
-        tabOrder.remove(old);
-        tabOrder.add(adjusted, tab);
-        return true;
+    /**
+     * Where a dragged tab drops: the index, among the other tabs, of the slot whose left edge
+     * is nearest to the dragged tab's. Slot 0 starts at 0 and each other tab moves the next
+     * one along by its width plus the gap, so the dragged tab takes a neighbour's place once
+     * it has covered half of that neighbour. Depends on nothing drawn, so it cannot flicker.
+     */
+    static int dropIndex(int[] otherWidths, int gap, int dragLeft) {
+        int best = 0;
+        int bestDistance = Math.abs(dragLeft);
+        int slot = 0;
+        for (int i = 0; i < otherWidths.length; i++) {
+            slot += otherWidths[i] + gap;
+            int distance = Math.abs(dragLeft - slot);
+            if (distance >= bestDistance)
+                break; // slots only move further away from here
+            best = i + 1;
+            bestDistance = distance;
+        }
+        return best;
     }
 
-    private int targetIndexForX(int mouseX) {
-        int idx = 0;
-        for (Tab t : tabOrder) {
-            Rectangle b = t.getBounds();
-            int center = b.x + b.width / 2;
-            if (mouseX < center) return idx;
-            idx++;
-        }
-        return Math.max(0, tabOrder.size() - 1);
+    /**
+     * The share of the distance to its slot a tab covers this frame: frame-rate independent
+     * easing, 1 (no slide) for the first frame or after the bar went undrawn for a while.
+     */
+    private float tabSlideFollow() {
+        long now = System.nanoTime();
+        long last = lastTabBarFrameNanos;
+        lastTabBarFrameNanos = now;
+        return slideFollow(last == 0 ? -1 : (now - last) / 1_000_000f);
     }
 
-    private int targetIndexForXSkipping(Tab skip, int mouseX) {
-        int idx = 0;
-        for (Tab t : tabOrder) {
-            if (t == skip)
-                continue;
-            Rectangle b = t.getBounds();
-            int center = b.x + b.width / 2;
-            if (mouseX < center)
-                return idx;
-            idx++;
-        }
-        return idx; // end
-    }
-
-    private int targetIndexForDrag(Tab skip, int dragLeftX) {
-        int w = (dragTabWidth > 0 ? dragTabWidth : skip.getBounds().width);
-        int dragCenter = dragLeftX + w / 2;
-
-        int idx = 0; // counts tabs except the dragged one
-        for (Tab t : tabOrder) {
-            if (t == skip)
-                continue;
-            Rectangle b = t.getBounds();
-            int center = b.x + b.width / 2;
-            if (dragCenter < center)
-                return idx;
-            idx++;
-        }
-        return idx; // end (after last)
+    static float slideFollow(float frameGapMs) {
+        if (frameGapMs < 0 || frameGapMs > TAB_SLIDE_MAX_FRAME_GAP_MS)
+            return 1f;
+        return 1f - (float) Math.exp(-frameGapMs / TAB_SLIDE_TAU_MS);
     }
 
     private String visibleInputText(FontMetrics fm, int availWidth, int scrollPx) {
@@ -2914,7 +2925,8 @@ public class ChatOverlay extends OverlayPanel
         lastViewport = null;
         fontStyle = null;
         dragTab = null;
-        dragTabWidth = 0;
+        draggingTab = false;
+        dragTargetIndex = -1;
 
         selStart = 0;
         selEnd = 0;
@@ -3328,8 +3340,7 @@ public class ChatOverlay extends OverlayPanel
                         dragOffsetX = p.x - b.x;
                         dragVisualX = b.x;
                         dragStartIndex = tabOrder.indexOf(t);
-                        dragTargetIndex = dragStartIndex; // initial predicted drop index
-                        dragTabWidth = b.width;
+                        dragTargetIndex = dragStartIndex; // dropping where it was moves nothing
 
                         e.consume();
                         return true;
@@ -3414,12 +3425,8 @@ public class ChatOverlay extends OverlayPanel
             }
 
             if (draggingTab) {
-                // Tab visually follows the mouse
+                // The tab follows the mouse; the tab bar works out where it drops from where it is drawn
                 dragVisualX = p.x - dragOffsetX;
-
-                // Predict drop index from the dragged tabs current position,
-                // not the raw mouse X, this makes left/right drags feel symmetric.
-                dragTargetIndex = targetIndexForDrag(dragTab, dragVisualX);
 
                 e.consume();
                 return true;
