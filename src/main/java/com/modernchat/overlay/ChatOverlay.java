@@ -2432,13 +2432,18 @@ public class ChatOverlay extends OverlayPanel
                     }
                 }
             } else if (config.isOpenTabOnIncomingPM() && type != ChatMessageType.PRIVATECHATOUT && type != ChatMessageType.FRIENDNOTIFICATION) {
+                // A new container copies this player's lines from All (openPrivateMessageContainer),
+                // and All already holds this one, so pushing it as well would show it twice
+                boolean copiedFromAll = allContainer != null && !privateContainers.containsKey(targetName);
                 Pair<Tab, MessageContainer> pair = openTabForPrivateChat(targetName);
                 if (pair != null) {
                     // Set tab icon from incoming PM sender
                     if (senderIconId >= 0) {
                         pair.getLeft().setIconId(senderIconId);
                     }
-                    pair.getRight().pushLine(line, type, timestamp, senderName, receiverName, targetName, prefix, duplicateKey, collapsed, source);
+                    if (!copiedFromAll) {
+                        pair.getRight().pushLine(line, type, timestamp, senderName, receiverName, targetName, prefix, duplicateKey, collapsed, source);
+                    }
                     routedToSpecificTab = true;
                     if (messageContainer != pair.getRight() && !suppressPrivateTabUnread && !collapsed && pair.getLeft().getUnread() < 99) {
                         pair.getLeft().incrementUnread();
