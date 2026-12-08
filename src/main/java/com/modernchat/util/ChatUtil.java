@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.ToIntBiFunction;
 import java.util.regex.Matcher;
@@ -46,6 +47,13 @@ public class ChatUtil
     public static final AtomicBoolean LEGACY_CHAT_CONCEALED = new AtomicBoolean(false);
     /** Target of the game's private message prompt while Modern Chat holds it open, else null. */
     public static final AtomicReference<String> OWN_PRIVATE_PROMPT_TARGET = new AtomicReference<>();
+    /**
+     * Until when (System.currentTimeMillis()) a private message prompt opened over the one
+     * Modern Chat holds still counts as Modern Chat's own, else 0. Chat History's "PM target
+     * cycling" answers Tab, which Modern Chat uses to switch tabs, by reopening the held prompt
+     * for another recent player; GameChatBridge closes that prompt again.
+     */
+    public static final AtomicLong PROMPT_CYCLE_EXPECTED_UNTIL = new AtomicLong();
     // Far enough past any canvas that the concealed chatbox can neither draw nor take clicks.
     // Must be positive: the client re-applies a forced position on every layout only when it
     // is above -1 (negative means "cleared"), so a negative one is undone by the next rebuild.

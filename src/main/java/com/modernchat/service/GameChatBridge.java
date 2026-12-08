@@ -72,6 +72,8 @@ public class GameChatBridge implements ChatService
 
     // How long a hand-off may wait for the game to process the Enter press
     private static final long HANDOFF_TIMEOUT_MS = 1000;
+    // How long after a Tab press a prompt opened over the held one is taken for a cycle
+    private static final long PROMPT_CYCLE_WINDOW_MS = 1000;
     private static final int UNSET = Integer.MIN_VALUE;
 
     @Inject private Client client;
@@ -101,6 +103,7 @@ public class GameChatBridge implements ChatService
         // or held open until the chat redesign starts again
         ChatUtil.LEGACY_CHAT_CONCEALED.set(false);
         ChatUtil.OWN_PRIVATE_PROMPT_TARGET.set(null);
+        ChatUtil.PROMPT_CYCLE_EXPECTED_UNTIL.set(0);
         readyPromptTarget = null;
         clientThread.invoke(() -> ClientUtil.setConcealedKeyInput(client, -1));
         eventBus.register(this);
@@ -155,6 +158,18 @@ public class GameChatBridge implements ChatService
     }
 
     /**
+     * The player pressed Tab to switch tabs while typing. Chat History's "PM target cycling"
+     * answers that key by reopening the held private message prompt for another recent player
+     * (its listener runs before Modern Chat's, so the key can't be kept from it). For a short
+     * while such a prompt counts as Modern Chat's own, and {@link #syncPrivatePrompt} closes it
+     * and restores the prompt the shown tab needs. Thread-safe.
+     */
+    public void expectPromptCycle() {
+        if (ChatUtil.OWN_PRIVATE_PROMPT_TARGET.get() != null)
+            ChatUtil.PROMPT_CYCLE_EXPECTED_UNTIL.set(System.currentTimeMillis() + PROMPT_CYCLE_WINDOW_MS);
+    }
+
+    /**
      * Opens, keeps or closes the game's private message prompt so it matches the private
      * tab the player is composing in. Pass null when no private message is being composed.
      * MUST be on client thread, outside any script.
@@ -162,6 +177,14 @@ public class GameChatBridge implements ChatService
     public void syncPrivatePrompt(@Nullable String target) {
         String own = ChatUtil.OWN_PRIVATE_PROMPT_TARGET.get();
         if (own != null && !ClientUtil.isPrivatePromptOpenFor(client, own)) {
+            if (ClientUtil.isCycledPrivatePrompt(client)) {
+                // Reopened for another player by Tab (see expectPromptCycle). Closed while it
+                // still counts as ours, so it is not reported as a game dialog closing
+                client.runScript(ScriptID.MESSAGE_LAYER_CLOSE, 1, 1, 0);
+                if (client.getVarcIntValue(VarClientID.MESLAYERMODE) != ClientUtil.MESLAYER_MODE_PRIVATE_MESSAGE)
+                    client.setVarcStrValue(VarClientID.FRIENDTOMESSAGE, "");
+                ChatUtil.PROMPT_CYCLE_EXPECTED_UNTIL.set(0);
+            }
             // Closed by a send, or replaced by a game prompt or dialog
             releaseOwnPrompt(own);
             own = null;
@@ -250,6 +273,7 @@ public class GameChatBridge implements ChatService
 
         // The chatbox goes away with the session, and the held prompt with it
         ChatUtil.OWN_PRIVATE_PROMPT_TARGET.set(null);
+        ChatUtil.PROMPT_CYCLE_EXPECTED_UNTIL.set(0);
         ClientUtil.setConcealedKeyInput(client, -1);
         readyPromptTarget = null;
         failedPromptTarget = null;

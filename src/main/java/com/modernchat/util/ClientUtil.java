@@ -223,7 +223,19 @@ public class ClientUtil
      */
     public static boolean isOwnPrivatePrompt(Client client) {
         String target = ChatUtil.OWN_PRIVATE_PROMPT_TARGET.get();
-        return target != null && isPrivatePromptOpenFor(client, target);
+        return target != null && (isPrivatePromptOpenFor(client, target) || isCycledPrivatePrompt(client));
+    }
+
+    /**
+     * Whether a Tab press may just have reopened the private message prompt Modern Chat holds
+     * for another player (Chat History's "PM target cycling"). That prompt counts as Modern
+     * Chat's own until GameChatBridge closes it, so it never brings the game chatbox into view.
+     * MUST be on client thread.
+     */
+    public static boolean isCycledPrivatePrompt(Client client) {
+        return ChatUtil.OWN_PRIVATE_PROMPT_TARGET.get() != null
+            && System.currentTimeMillis() < ChatUtil.PROMPT_CYCLE_EXPECTED_UNTIL.get()
+            && client.getVarcIntValue(VarClientID.MESLAYERMODE) == MESLAYER_MODE_PRIVATE_MESSAGE;
     }
 
     /**

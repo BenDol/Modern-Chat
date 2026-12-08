@@ -3483,8 +3483,18 @@ public class ChatOverlay extends OverlayPanel
             if (!isEnabled() || isHidden() || !inputFocused)
                 return;
             char ch = e.getKeyChar();
-            if (ch < 32 || ch == 127 || ch == '\n' || ch == '\r')
-                return; // ignore control chars
+            // Enter sends through the game's chat scripts, and Escape belongs to the chat toggle
+            // and Key Remapping, so both reach the game as before
+            if (ch == '\n' || ch == '\r' || ch == '\u001b')
+                return;
+            if (ch < 32 || ch == 127) {
+                // Tab, Backspace, Delete and the Ctrl shortcuts are handled in keyPressed. Their
+                // typed character must not reach the game either: on a private tab the game's
+                // message prompt takes Tab as "reply to the last player who messaged you" and
+                // opens its own prompt, which brings the game chatbox into view
+                e.consume();
+                return;
+            }
 
             // insert with selection awareness
             insertTextAtCaret(String.valueOf(ch));
@@ -3619,6 +3629,10 @@ public class ChatOverlay extends OverlayPanel
                             final int dir = e.isShiftDown() ? -1 : 1;
                             int currentIndex = tabOrder.indexOf(activeTab);
                             if (currentIndex < 0) currentIndex = 0;
+
+                            // Chat History may answer this Tab by reopening a held private message
+                            // prompt for another player; it must not show the game chatbox
+                            gameChatBridge.expectPromptCycle();
 
                             // wrap properly even when dir is -1
                             int nextIndex = Math.floorMod(currentIndex + dir, size);
