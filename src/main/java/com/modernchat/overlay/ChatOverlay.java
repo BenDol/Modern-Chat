@@ -2351,6 +2351,12 @@ public class ChatOverlay extends OverlayPanel
         boolean viewingAllTab = messageContainer == allContainer;
         boolean suppressOtherTabUnread = viewingAllTab && messagePassesFilters;
 
+        // A private tab is a conversation waiting for a reply, so a message from that player
+        // stays unread there until the tab is opened, even when All already showed the line.
+        // Your own sends and friend login notices keep the All tab rule above.
+        boolean incomingPrivate = type == ChatMessageType.PRIVATECHAT || type == ChatMessageType.MODPRIVATECHAT;
+        boolean suppressPrivateTabUnread = suppressOtherTabUnread && !incomingPrivate;
+
         // Always push to All container first (receives all messages)
         if (allContainer != null) {
             allContainer.pushLine(line, type, timestamp, senderName, receiverName, targetName, prefix, duplicateKey, collapsed, source);
@@ -2421,7 +2427,7 @@ public class ChatOverlay extends OverlayPanel
                     if (pmTab != null && senderIconId >= 0 && type != ChatMessageType.PRIVATECHATOUT) {
                         pmTab.setIconId(senderIconId);
                     }
-                    if (pmTab != null && messageContainer != pmContainer && !suppressOtherTabUnread && !collapsed && pmTab.getUnread() < 99) {
+                    if (pmTab != null && messageContainer != pmContainer && !suppressPrivateTabUnread && !collapsed && pmTab.getUnread() < 99) {
                         pmTab.incrementUnread();
                     }
                 }
@@ -2434,7 +2440,7 @@ public class ChatOverlay extends OverlayPanel
                     }
                     pair.getRight().pushLine(line, type, timestamp, senderName, receiverName, targetName, prefix, duplicateKey, collapsed, source);
                     routedToSpecificTab = true;
-                    if (messageContainer != pair.getRight() && !suppressOtherTabUnread && !collapsed && pair.getLeft().getUnread() < 99) {
+                    if (messageContainer != pair.getRight() && !suppressPrivateTabUnread && !collapsed && pair.getLeft().getUnread() < 99) {
                         pair.getLeft().incrementUnread();
                     }
                 }
