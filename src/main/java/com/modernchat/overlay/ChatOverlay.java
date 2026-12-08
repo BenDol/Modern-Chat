@@ -3489,9 +3489,8 @@ public class ChatOverlay extends OverlayPanel
                 return;
             if (ch < 32 || ch == 127) {
                 // Tab, Backspace, Delete and the Ctrl shortcuts are handled in keyPressed. Their
-                // typed character must not reach the game either: on a private tab the game's
-                // message prompt takes Tab as "reply to the last player who messaged you" and
-                // opens its own prompt, which brings the game chatbox into view
+                // typed character must not reach the game either: while a private tab is typed
+                // in, the game's key scripts include the held private message prompt's
                 e.consume();
                 return;
             }
